@@ -33,10 +33,10 @@ o menu de pessoas, e no fim a revisão com o botão **Confirmar votos**. Dá par
 
 Sai numa citação só, uma linha por prêmio:
 
-> 🏆 **Awards 2026** · 12 pessoas votaram
+> 🏆 **Awards 2026 · 12 pessoas votaram**
 >
-> **"Amigo" mais animado do ano:** @Emerson · 7 votos
-> **"Amigo" mais otaku do ano:** @Tio A / @Vitor · empate, 3 votos cada
+> **"Amigo" mais animado do ano:** @Emerson · **7 votos**
+> **"Amigo" mais otaku do ano:** @Tio A / @Vitor · **empate, 3 votos cada**
 >
 > 👑 **Melhor "amigo" do ano:** @Emerson
 

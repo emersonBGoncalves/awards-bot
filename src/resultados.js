@@ -77,21 +77,22 @@ export function empatesPendentes(apuracao) {
 }
 
 // ---------- Resultado final: uma citação só, uma linha por prêmio ----------
+// Texto comum sai no cinza padrão do Discord e parece apagado ao lado do negrito: o que importa vai em negrito.
 
 const quem = (lista) => lista.map(nomeResumo).join(' / '); // "<@a> / <@b>"
 
 function linhaPergunta(p) {
   const t = `**${escapar(p.titulo)}:**`;
-  if (!p.vencedores.length) return `${t} ninguém 🦗`;
-  let l = `${t} ${quem(p.vencedores)} · ${p.vencedores.length > 1 ? `empate, ${conta(p.votos, 'voto', 'votos')} cada` : conta(p.votos, 'voto', 'votos')}`;
-  if (p.desempate) l += ` · ⚖️ ${p.desempate.placar.map((x) => x.votos).join(' x ')} no desempate`;
+  if (!p.vencedores.length) return `${t} **ninguém** 🦗`;
+  let l = `${t} ${quem(p.vencedores)} · **${p.vencedores.length > 1 ? `empate, ${conta(p.votos, 'voto', 'votos')} cada` : conta(p.votos, 'voto', 'votos')}**`;
+  if (p.desempate) l += ` · ⚖️ **${p.desempate.placar.map((x) => x.votos).join(' x ')} no desempate**`;
   return l;
 }
 
 function linhaMelhor(aw, melhor) {
   const t = `👑 **${escapar(aw.final_title)}:**`;
-  if (!melhor.vencedores.length) return `${t} ninguém`;
-  return `${t} ${quem(melhor.vencedores)}${melhor.vencedores.length > 1 ? ' · empate' : ''}`;
+  if (!melhor.vencedores.length) return `${t} **ninguém**`;
+  return `${t} ${quem(melhor.vencedores)}${melhor.vencedores.length > 1 ? ' · **empate**' : ''}`;
 }
 
 /**
@@ -100,7 +101,7 @@ function linhaMelhor(aw, melhor) {
  */
 export function resultadoMensagens(aw, apuracao, melhor, eleitores, limite = 1900) {
   const linhas = [
-    `🏆 **${escapar(aw.name)}** · ${conta(eleitores, 'pessoa votou', 'pessoas votaram')}`,
+    `🏆 **${escapar(aw.name)} · ${conta(eleitores, 'pessoa votou', 'pessoas votaram')}**`,
     '',
     ...apuracao.map(linhaPergunta),
     '',

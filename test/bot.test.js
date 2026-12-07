@@ -139,8 +139,8 @@ test('qualquer um do servidor vota, em qualquer pessoa pelo @ (até em si mesmo)
 
   const r = await encerrar();
   assert.equal(r.data.flags, undefined, 'o resultado é público');
-  assert.match(r.data.content, /\*\*"Amigo" mais animado do ano:\*\* <@estranho> · 1 voto\n/);
-  assert.match(r.data.content, /\*\*"Amigo" AFK do ano:\*\* ninguém 🦗/);
+  assert.match(r.data.content, /\*\*"Amigo" mais animado do ano:\*\* <@estranho> · \*\*1 voto\*\*\n/);
+  assert.match(r.data.content, /\*\*"Amigo" AFK do ano:\*\* \*\*ninguém\*\* 🦗/);
 });
 
 test('votação completa: secreta, só conta quem confirmou, e o resultado sai numa citação só', async () => {
@@ -183,11 +183,11 @@ test('votação completa: secreta, só conta quem confirmou, e o resultado sai n
   assert.equal(
     r.data.content,
     [
-      '>>> 🏆 **Awards 2026** · 4 pessoas votaram',
+      '>>> 🏆 **Awards 2026 · 4 pessoas votaram**',
       '',
-      '**"Amigo" mais animado do ano:** <@emerson> · 3 votos',
-      '**"Amigo" mais otaku do ano:** <@tioa> / <@vitor> · empate, 2 votos cada',
-      '**"Amigo" AFK do ano:** <@daniel> / <@emerson> · empate, 2 votos cada',
+      '**"Amigo" mais animado do ano:** <@emerson> · **3 votos**',
+      '**"Amigo" mais otaku do ano:** <@tioa> / <@vitor> · **empate, 2 votos cada**',
+      '**"Amigo" AFK do ano:** <@daniel> / <@emerson> · **empate, 2 votos cada**',
       '',
       '👑 **Melhor "amigo" do ano:** <@emerson>',
     ].join('\n'),
@@ -252,13 +252,13 @@ test('desempate: revota só entre os empatados; o prêmio final nunca desempata'
   assert.equal(
     fim2.data.content,
     [
-      '>>> 🏆 **Awards 2026** · 2 pessoas votaram',
+      '>>> 🏆 **Awards 2026 · 2 pessoas votaram**',
       '',
-      '**"Amigo" mais animado do ano:** <@vitor> · 1 voto · ⚖️ 2 x 0 no desempate',
-      '**"Amigo" mais otaku do ano:** <@tioa> · 1 voto · ⚖️ 2 x 0 no desempate',
-      '**"Amigo" AFK do ano:** <@emerson> · 1 voto · ⚖️ 1 x 0 no desempate',
+      '**"Amigo" mais animado do ano:** <@vitor> · **1 voto** · ⚖️ **2 x 0 no desempate**',
+      '**"Amigo" mais otaku do ano:** <@tioa> · **1 voto** · ⚖️ **2 x 0 no desempate**',
+      '**"Amigo" AFK do ano:** <@emerson> · **1 voto** · ⚖️ **1 x 0 no desempate**',
       '',
-      '👑 **Melhor "amigo" do ano:** <@emerson> / <@tioa> / <@vitor> · empate',
+      '👑 **Melhor "amigo" do ano:** <@emerson> / <@tioa> / <@vitor> · **empate**',
     ].join('\n'),
   );
 });
@@ -285,7 +285,7 @@ test('encerrar com canal de destino: o resultado sai lá', async () => {
   assert.equal(fechou.data.flags, 64);
   assert.match(fechou.data.content, /resultado foi para <#c-resultados>/);
   assert.equal(noCanal.length, 1);
-  assert.match(noCanal[0].content, /^>>> 🏆 \*\*Awards 2026\*\* · 1 pessoa votou/);
+  assert.match(noCanal[0].content, /^>>> 🏆 \*\*Awards 2026 · 1 pessoa votou\*\*/);
 });
 
 test('empate com canal de destino: a pergunta fica aqui e o resultado vai para lá', async () => {
@@ -306,7 +306,7 @@ test('empate com canal de destino: a pergunta fica aqui e o resultado vai para l
   assert.deepEqual(r.data.components, []);
   assert.equal(noCanal.length, 1);
   assert.match(noCanal[0].url, /\/channels\/c-resultados\/messages/);
-  assert.match(noCanal[0].corpo.content, /<@emerson> \/ <@vitor> · empate, 1 voto cada/);
+  assert.match(noCanal[0].corpo.content, /<@emerson> \/ <@vitor> · \*\*empate, 1 voto cada\*\*/);
 });
 
 test('resultado grande é dividido em mensagens, todas em citação', async () => {
@@ -369,7 +369,7 @@ test('títulos com * ou _ aparecem certinho no resultado', async () => {
   await cmd('abrir');
   await votarTudo('ana', ['xx']);
   const r = await encerrar();
-  assert.match(r.data.content, /\*\*Mais \\\*top\\\*:\*\* <@xx> · 1 voto/);
+  assert.match(r.data.content, /\*\*Mais \\\*top\\\*:\*\* <@xx> · \*\*1 voto\*\*/);
 });
 
 test('o Worker confere a assinatura do Discord', async () => {
