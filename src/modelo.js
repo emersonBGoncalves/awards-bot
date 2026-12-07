@@ -1,4 +1,5 @@
-// Categorias sugeridas na primeira vez que alguém abre /awards categorias. Dá para mudar tudo.
+// Perguntas cadastradas sozinhas no primeiro /awards criar de um servidor (nos anos seguintes,
+// o bot copia as do Awards anterior). Dá para tirar e pôr perguntas com /awards categorias.
 export const CATEGORIAS_MODELO = [
   '"Amigo" revelação do ano',
   '"Amigo" com pior dicção do ano',
@@ -8,14 +9,14 @@ export const CATEGORIAS_MODELO = [
   '"Amigo" mais amassadinho do ano',
   '"Amigo" pro-player do ano',
   '"Amigo" com melhor gosto musical do ano',
-  '"Amigo" mais animado do ano',
-  '"Amigo" mais triste do ano',
+  '"Amigo" animado do ano',
+  '"Amigo" triste do ano',
   '"Amigo" mais irritante do ano',
   '"Amigo" AFK do ano',
   '"Amigo" mais burro do ano',
   '"Amigo" mais otaku do ano',
   '"Amigo" mais frequente do ano',
-  '"Amigo" mais normie do ano',
+  '"Amigo" mais Normie do ano',
   '"Amigo" que menos trabalhou no ano',
   '"Amigo" mais farpeiro do ano',
   '"Amigo" mais cringe do ano',

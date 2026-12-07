@@ -102,8 +102,11 @@ test('ping do Discord', async () => {
   assert.deepEqual(await tratar({ type: 1 }, env, ctx), { type: 1 });
 });
 
-test('perguntas abrem com o modelo pronto e indicados abrem vazios', async () => {
-  await cmd('criar', [{ name: 'nome', value: 'Awards 2026' }]);
+test('primeiro Awards já vem com as 20 perguntas de sempre; indicados abrem vazios', async () => {
+  const criado = await cmd('criar', [{ name: 'nome', value: 'Awards 2026' }]);
+  assert.match(criado.data.content, /Já cadastrei as \*\*20 perguntas\*\*/);
+  const ver = await cmd('ver');
+  assert.match(ver.data.embeds[0].description, /Perguntas \(20\)\*\*\n1\. "Amigo" revelação do ano/);
   const cat = await cmd('categorias');
   assert.equal(cat.type, 9);
   assert.match(cat.data.components[0].component.value, /"Amigo" mais xorume do ano/);

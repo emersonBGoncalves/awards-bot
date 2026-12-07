@@ -63,14 +63,17 @@ async function comando(i, env, ctx) {
       final: opcoes.premio_final?.trim() || PREMIO_FINAL_PADRAO,
       autor: usuario(i).id,
     });
-    let copiado = '';
+    let copiado;
     if (aw) {
       await db.copiarListas(env.DB, aw.id, id);
       copiado = `\nCopiei as perguntas e os indicados do **${escapar(aw.name)}**: é só ajustar o que mudou.\n`;
+    } else {
+      await db.substituirCategorias(env.DB, id, CATEGORIAS_MODELO);
+      copiado = `\nJá cadastrei as **${CATEGORIAS_MODELO.length} perguntas** de sempre: tire ou ponha outras em \`/awards categorias\`.\n`;
     }
     return aviso(
       `✅ **${escapar(nome)}** criado como rascunho.\n${copiado}\n**Próximos passos**\n` +
-        '1. `/awards categorias`: as perguntas, uma por linha\n' +
+        '1. `/awards categorias`: conferir as perguntas (tirar ou pôr, uma por linha)\n' +
         '2. `/awards indicados`: a lista geral de quem pode ser votado (pelo @ ou por nome)\n' +
         '3. `/awards indicados categoria:` se alguma pergunta tiver uma lista diferente\n' +
         '4. `/awards ver`: para conferir\n' +
