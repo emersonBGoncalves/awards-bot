@@ -51,6 +51,13 @@ const clique = (custom_id, user, values, perms = '0') =>
   tratar({ ...base(user, perms), type: 3, data: { custom_id, values, ...(values ? { resolved: resolvido(values) } : {}) } }, env, ctx);
 const enviarModal = (custom_id, components) =>
   tratar({ ...base('admin', ADMIN), type: 5, data: { custom_id, components } }, env, ctx);
+/** Encerra e espera as mensagens que saem junto (o cartão com os botões da revelação). */
+const encerrar = async (options) => {
+  enviados = [];
+  const r = await cmd('encerrar', options);
+  await esperarEnvios();
+  return r;
+};
 const perguntas = (texto) => enviarModal('m:cat:1', [{ type: 18, component: { type: 4, custom_id: 'texto', value: texto } }]);
 
 async function prepararAwards() {
@@ -140,7 +147,7 @@ test('qualquer um do servidor vota, em qualquer pessoa pelo @ (até em si mesmo)
   assert.match(revisao.data.embeds[0].description, /↳ <@estranho>[\s\S]*↳ <@semapelido>[\s\S]*↳ \*em branco\*/);
   await clique('ok:1', 'estranho');
 
-  await cmd('revelar');
+  await encerrar();
   const { cartoes } = await revelarTudoUmPorUm();
   assert.match(cartoes[0].embeds[0].description, /# 🏆 user\\_estranho\n<@estranho> · \*\*1 voto\*\*/);
   assert.match(cartoes[1].embeds[0].description, /# 🏆 Global\n<@semapelido>/);
@@ -170,13 +177,14 @@ test('votação completa: secreta, só conta quem confirmou, e revela no formato
   assert.match(mudou.data.embeds[0].description, /já estão confirmados/);
   await clique('v:1:0', 'caio', ['vitor']);
 
-  const fechou = await cmd('encerrar');
+  const fechou = await encerrar();
   assert.match(fechou.data.content, /há 2 empates/);
   assert.match(fechou.data.content, /deixa empatado mesmo/);
 
-  // Quem não organiza não revela.
-  const intro = await cmd('revelar');
-  assert.match(intro.data.embeds[0].description, /4 pessoas votaram/);
+  // O encerrar já manda o cartão com os botões da revelação; quem não organiza não revela.
+  const intro = enviados[0].corpo;
+  assert.match(intro.embeds[0].description, /4 pessoas votaram/);
+  assert.equal(intro.components[0].components[0].custom_id, 'rev:prox:1');
   const negado = await clique('rev:prox:1', 'ana');
   assert.equal(negado.data.flags, 64);
 
@@ -204,15 +212,15 @@ test('votação completa: secreta, só conta quem confirmou, e revela no formato
     ].join('\n'),
   );
 
-  const deNovo = await cmd('revelar');
-  assert.match(deNovo.data.content, /já foram revelados/);
+  const deNovo = await clique('rev:prox:1', 'admin', undefined, ADMIN);
+  assert.deepEqual(deNovo.data.components, [], 'depois do fim não revela de novo');
 });
 
 test('desempate: revota só entre os empatados, e depois o prêmio final', async () => {
   await prepararAwards();
   await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
   await votarTudo('bia', ['vitor', 'tioa', 'emerson']);
-  await cmd('encerrar');
+  await encerrar();
 
   const r1 = await cmd('desempate');
   assert.match(r1.data.embeds[0].description, /Deu empate em 3 perguntas/);
@@ -230,13 +238,13 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
   await votarTudo('ana', ['vitor', 'tioa', 'emerson']);
   const st = await cmd('status');
   assert.match(st.data.content, /desempate 1/);
-  const fim1 = await cmd('encerrar');
+  const fim1 = await encerrar();
   // Animado: Vitor; otaku: Tio A; AFK: empatou de novo (Daniel 1 x Emerson 1).
   assert.match(fim1.data.content, /há 1 empate/);
 
   await cmd('desempate');
   await votarTudo('duda', ['emerson']);
-  const fim2 = await cmd('encerrar');
+  const fim2 = await encerrar();
   // Agora Vitor, Tio A e Emerson têm 1 prêmio cada: o prêmio final empatou.
   assert.match(fim2.data.content, /no prêmio final/);
 
@@ -244,12 +252,12 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
   const telaFinal = await clique('votar:1', 'eva');
   assert.equal(telaFinal.data.embeds[0].title, 'Melhor "amigo" do ano');
   await votarTudo('eva', ['tioa']);
-  const fim3 = await cmd('encerrar');
+  const fim3 = await encerrar();
   assert.match(fim3.data.content, /esperar a revelação/);
   const semEmpate = await cmd('desempate');
   assert.match(semEmpate.data.content, /Não há nenhum empate/);
 
-  await cmd('revelar');
+  await encerrar();
   const { cartoes, resumo } = await revelarTudoUmPorUm();
   assert.match(cartoes[0].embeds[0].description, /# 🏆 Vitor\n<@vitor> · \*\*1 voto\*\*\n⚖️ Desempate: Vitor 2 x Emerson 0/);
   // AFK empatou na 1ª rodada de desempate e foi decidido na 2ª.
@@ -262,7 +270,7 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
 test('revelar tudo de uma vez agrupa os cartões e manda o resumo', async () => {
   await prepararAwards();
   await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
-  await cmd('revelar');
+  await encerrar();
   await clique('rev:prox:1', 'admin', undefined, ADMIN);
   await esperarEnvios();
   enviados = [];
@@ -281,7 +289,7 @@ test('encerrar com canal de destino: aviso, revelação e resumo saem lá', asyn
 
   // Sem permissão no canal: avisa e NÃO fecha a votação.
   globalThis.fetch = async () => new Response('{"message":"Missing Access"}', { status: 403 });
-  const negado = await cmd('encerrar', [{ name: 'canal', value: 'c-resultados' }]);
+  const negado = await encerrar([{ name: 'canal', value: 'c-resultados' }]);
   assert.match(negado.data.content, /Não consigo escrever em <#c-resultados>/);
   assert.equal((await env.DB.prepare('SELECT status FROM awards').first()).status, 'aberto');
 
@@ -292,25 +300,19 @@ test('encerrar com canal de destino: aviso, revelação e resumo saem lá', asyn
     else enviados.push({ url: String(url), corpo });
     return new Response('{}', { status: 200 });
   };
-  const fechou = await cmd('encerrar', [{ name: 'canal', value: 'c-resultados' }]);
+  const fechou = await encerrar([{ name: 'canal', value: 'c-resultados' }]);
   assert.equal(fechou.data.flags, 64);
-  assert.match(fechou.data.content, /aviso foi para <#c-resultados>/);
+  assert.match(fechou.data.content, /aviso e os botões da revelação foram para <#c-resultados>/);
   assert.match(noCanal[0].content, /encerrado com \*\*1\*\* voto confirmado/);
 
-  const rev = await cmd('revelar');
-  assert.match(rev.data.content, /botões estão para <#c-resultados>/);
-  assert.equal(noCanal[1].components[0].components[0].custom_id, 'rev:prox:1');
-
-  const res = await cmd('resumo');
-  assert.match(res.data.content, /resumo foi para <#c-resultados>/);
   await esperarEnvios();
-  assert.match(noCanal[2].content, /resultado completo/);
+  assert.equal(noCanal[1].components[0].components[0].custom_id, 'rev:prox:1', 'os botões da revelação também vão para lá');
 });
 
 test('apagar deixa escolher qual Awards e só apaga depois do botão', async () => {
   await prepararAwards();
   await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
-  await cmd('encerrar');
+  await encerrar();
   await cmd('criar', [{ name: 'nome', value: 'Awards 2027' }]);
   const lista = await tratar(
     { ...base('admin', ADMIN), type: 4, data: { options: [{ name: 'apagar', options: [{ name: 'awards', value: '', focused: true }] }] } },
@@ -331,14 +333,14 @@ test('apagar deixa escolher qual Awards e só apaga depois do botão', async () 
 
 test('votar depois de encerrar é recusado', async () => {
   await prepararAwards();
-  await cmd('encerrar');
+  await encerrar();
   const r = await clique('votar:1', 'ana');
   assert.match(r.data.content, /encerrada/);
 });
 
 test('novo Awards copia as perguntas do anterior', async () => {
   await prepararAwards();
-  await cmd('encerrar');
+  await encerrar();
   const r = await cmd('criar', [{ name: 'nome', value: 'Awards 2027' }]);
   assert.match(r.data.content, /Copiei as perguntas do \*\*Awards 2026\*\*/);
   const ver = await cmd('ver');
@@ -350,7 +352,8 @@ test('nomes com * ou _ aparecem certinho no resultado', async () => {
   await perguntas('Mais *top*');
   await cmd('abrir');
   await votarTudo('ana', ['xx']);
-  await cmd('revelar');
+  await encerrar();
+  enviados = [];
   await clique('rev:tudo:1', 'admin', undefined, ADMIN);
   await esperarEnvios();
   const cartao = enviados[0].corpo.embeds[0];

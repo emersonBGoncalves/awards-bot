@@ -18,10 +18,8 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 | `/awards ver` | Mostra as perguntas e quantos votaram. |
 | `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal. |
 | `/awards status` | Quantas pessoas confirmaram (sem dizer quem nem em quem). |
-| `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate) e avisa se houve empate. O `canal:` opcional vira o destino do aviso, da revelação e do resumo. |
+| `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate), avisa se houve empate e já posta o cartão com os botões **Revelar próximo 🏆** e **Revelar tudo ⏩**. O `canal:` opcional é o destino do aviso e da revelação. |
 | `/awards desempate` | **Opcional:** nova rodada só com as perguntas empatadas e só os empatados. Se não usar, fica empatado mesmo. |
-| `/awards revelar canal:` | Posta os resultados com os botões **Revelar próximo 🏆** e **Revelar tudo ⏩** no canal de destino. |
-| `/awards resumo canal:` | Posta o resultado completo em texto, no formato clássico, para guardar. |
 | `/awards apagar` | Apaga o Awards atual (pede confirmação). |
 
 ### Para quem vota
@@ -35,7 +33,7 @@ o menu de pessoas, e no fim a revisão com o botão **Confirmar votos**. Dá par
 
 Cada clique em **Revelar próximo** posta um cartão com o vencedor, os votos e quem mais foi votado.
 Depois da última pergunta vem o *"E..."* e o cartão do prêmio final, com o ranking de quem levou mais troféus.
-No fim sai o resumo no formato de sempre:
+No fim sai sozinho o resultado completo em texto, no formato de sempre:
 
 > O prêmio de ***'"Amigo" mais animado do ano'*** foi para: 🏆 ***Emerson*** com **7** votos
 > O prêmio de ***'"Amigo" mais otaku do ano'*** foi para: 🏆 ***Vitor / Tio A*** - Empate - **3 / 3** votos

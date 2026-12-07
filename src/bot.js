@@ -103,18 +103,23 @@ async function comando(i, env, ctx) {
     }
     case 'encerrar': {
       if (aw.status === 'rascunho') return erro('A votação nem foi aberta ainda.');
-      if (aw.status === 'encerrado') return erro('A votação já está encerrada. Para revelar: `/awards revelar`.');
+      if (aw.status === 'encerrado') return erro('A votação já está encerrada. Os prêmios saem pelos botões **Revelar** da mensagem do encerramento.');
       const { confirmados } = await db.participacao(env.DB, aw.id, aw.round_no);
-      const { empates } = await montarRevelacao(env.DB, aw);
+      const [{ empates, nCategorias }, { confirmados: eleitores }] = await Promise.all([
+        montarRevelacao(env.DB, aw),
+        db.participacao(env.DB, aw.id, 0),
+      ]);
       const qual = aw.round_no ? 'O desempate' : `A votação do **${escapar(aw.name)}**`;
       let texto = `🔒 ${qual} foi encerrado com **${confirmados}** ${confirmados === 1 ? 'voto confirmado' : 'votos confirmados'}.`;
       if (empates.length)
         texto +=
           `\n⚖️ Ainda ${empates.length === 1 ? 'há 1 empate' : `há ${empates.length} empates`}${empates[0].category_id === PREMIO_FINAL ? ' (no prêmio final)' : ''}. ` +
-          'Para revotar só entre os empatados: `/awards desempate`. Ou deixa empatado mesmo e manda `/awards revelar`. 😄';
+          'Para revotar só entre os empatados, use `/awards desempate` antes de revelar. Ou deixa empatado mesmo. 😄';
       else texto += ' Agora é só esperar a revelação! 🏆';
+      // Os botões da revelação já saem junto com o aviso.
+      const abertura = { embeds: [embedAbertura(aw, eleitores, nCategorias, 0)], components: [botoesRevelar(aw.id)] };
       const destino = opcoes.canal ?? aw.result_channel;
-      const { ok, resposta } = await publicar(i, env, ctx, destino, [{ content: texto }], '🔒 Votação encerrada. O aviso foi');
+      const { ok, resposta } = await publicar(i, env, ctx, destino, [{ content: texto }, abertura], '🔒 Votação encerrada. O aviso e os botões da revelação foram');
       if (!ok) return resposta;
       await db.mudarStatus(env.DB, aw.id, 'encerrado');
       if (opcoes.canal) await db.definirCanalResultado(env.DB, aw.id, opcoes.canal);
@@ -122,14 +127,6 @@ async function comando(i, env, ctx) {
     }
     case 'desempate':
       return abrirDesempate(env, aw);
-    case 'revelar':
-      return iniciarRevelacao(i, env, ctx, aw, opcoes.canal);
-    case 'resumo': {
-      if (aw.status !== 'encerrado') return erro('O resumo só sai depois que a votação for encerrada.');
-      const { resumo } = await montarRevelacao(env.DB, aw);
-      const destino = opcoes.canal ?? aw.result_channel;
-      return (await publicar(i, env, ctx, destino, resumo.map((content) => ({ content })), '📜 O resumo foi')).resposta;
-    }
     case 'apagar': {
       // Escolhido na lista (autocompletar) ou, sem escolha, o Awards mais recente.
       let alvo = aw;
@@ -378,7 +375,7 @@ async function abrirDesempate(env, aw) {
     return erro(aw.round_no ? 'Já tem um desempate aberto. Feche com `/awards encerrar`.' : 'Primeiro feche a votação com `/awards encerrar`.');
   if (aw.reveal_pos > 0) return erro('A revelação já começou; agora não dá mais para desempatar.');
   const { empates } = await montarRevelacao(env.DB, aw);
-  if (!empates.length) return erro('Não há nenhum empate para desempatar! 🎉 Pode mandar `/awards revelar`.');
+  if (!empates.length) return erro('Não há nenhum empate para desempatar! 🎉 É só clicar em **Revelar próximo**.');
 
   const rodada = aw.round_no + 1;
   await db.abrirDesempate(
@@ -406,29 +403,11 @@ async function abrirDesempate(env, aw) {
   });
 }
 
-async function iniciarRevelacao(i, env, ctx, aw, canalEscolhido) {
-  if (aw.status === 'rascunho') return erro('A votação nem foi aberta ainda.');
-  const [{ passos, nCategorias }, { confirmados }] = await Promise.all([montarRevelacao(env.DB, aw), db.participacao(env.DB, aw.id, 0)]);
-  if (aw.reveal_pos >= passos.length) return erro('Todos os prêmios já foram revelados. Para o texto completo: `/awards resumo`.');
-  const destino = canalEscolhido ?? aw.result_channel;
-  const { ok, resposta } = await publicar(
-    i,
-    env,
-    ctx,
-    destino,
-    [{ embeds: [embedAbertura(aw, confirmados, nCategorias, Math.min(aw.reveal_pos, nCategorias))], components: [botoesRevelar(aw.id)] }],
-    '🏆 A revelação começou: os botões estão',
-  );
-  if (!ok) return resposta;
-  if (aw.status === 'aberto') await db.mudarStatus(env.DB, aw.id, 'encerrado'); // revelar já fecha a votação
-  if (canalEscolhido) await db.definirCanalResultado(env.DB, aw.id, canalEscolhido);
-  return resposta;
-}
-
 async function revelar(i, env, ctx, modo, id) {
   const aw = await db.awardPorId(env.DB, id);
   if (!aw || aw.guild_id !== i.guild_id) return atualizar({ components: [] });
   if (!organizador(i, aw)) return erro('Só quem organiza pode revelar os prêmios. Segura a ansiedade aí! 😅');
+  if (aw.status !== 'encerrado') return erro('Tem um desempate aberto: feche com `/awards encerrar` antes de revelar.');
   const { passos, resumo } = await montarRevelacao(env.DB, aw);
   const de = aw.reveal_pos;
   if (de >= passos.length) return atualizar({ components: [] });

@@ -21,10 +21,8 @@ export const COMANDOS = [
       sub('ver', 'Mostra como está o Awards'),
       sub('abrir', 'Abre a votação e posta o botão Votar neste canal'),
       sub('status', 'Quantas pessoas já votaram (sem dizer quem nem em quem)'),
-      sub('encerrar', 'Fecha a votação', [{ type: 7, name: 'canal', description: 'Canal onde saem o aviso, a revelação e o resumo (padrão: este)', required: false, channel_types: [0, 5] }]),
+      sub('encerrar', 'Fecha a votação e posta os botões da revelação', [{ type: 7, name: 'canal', description: 'Canal do aviso e da revelação (padrão: este)', required: false, channel_types: [0, 5] }]),
       sub('desempate', 'Abre uma nova rodada só com as perguntas que empataram (opcional)'),
-      sub('revelar', 'Revela os prêmios um por um', [{ type: 7, name: 'canal', description: 'Canal da revelação (padrão: o escolhido no encerrar, ou este)', required: false, channel_types: [0, 5] }]),
-      sub('resumo', 'Posta o resultado completo em texto, para guardar', [{ type: 7, name: 'canal', description: 'Canal do resumo (padrão: o escolhido no encerrar, ou este)', required: false, channel_types: [0, 5] }]),
       sub('apagar', 'Apaga um Awards (pede confirmação)', [
         { type: 3, name: 'awards', description: 'Qual apagar (padrão: o mais recente)', required: false, autocomplete: true },
       ]),
