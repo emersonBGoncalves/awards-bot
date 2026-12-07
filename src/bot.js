@@ -219,6 +219,9 @@ async function abrir(i, env, aw) {
   if (!cats.length) return erro('Faltam as perguntas: use `/awards categorias`.');
   await db.mudarStatus(env.DB, aw.id, 'aberto', i.channel_id ?? null);
   return mensagem({
+    // Avisa quem está online no canal; só esta mensagem libera o @here (as outras não notificam ninguém).
+    content: `@here 🏆 O **${escapar(aw.name)}** começou! Já dá para votar: é só clicar em **🗳️ Votar** aqui embaixo.`,
+    allowed_mentions: { parse: ['everyone'] },
     embeds: [
       {
         color: OURO,

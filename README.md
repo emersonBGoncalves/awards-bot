@@ -16,7 +16,7 @@ e no fim o bot posta o resultado.
 | `/awards criar nome:` | Cria o Awards (rascunho). Se já teve um antes, copia as perguntas dele. O prêmio final é sempre o *Melhor "amigo" do ano*. |
 | `/awards categorias` | Abre a lista de perguntas, uma por linha (até 25). Na primeira vez já vem um modelo pronto. |
 | `/awards ver` | Mostra as perguntas e quantos votaram. |
-| `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal. |
+| `/awards abrir` | Abre a votação e posta no canal o aviso para @here e o botão **🗳️ Votar**. |
 | `/awards status` | Quantas pessoas confirmaram (sem dizer quem nem em quem). |
 | `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate) e posta o resultado final. Com empate, pergunta antes: **⚖️ Desempatar** (nova votação só entre os empatados) ou **📜 Postar o resultado assim mesmo**. O `canal:` opcional é onde o resultado sai (padrão: o canal do comando). |
 | `/awards desempate` | Abre o desempate pelo comando, igual ao botão **⚖️ Desempatar** (se a mensagem do encerrar se perder). |

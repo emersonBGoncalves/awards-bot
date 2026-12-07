@@ -66,6 +66,10 @@ async function prepararAwards() {
   const r = await cmd('abrir');
   assert.equal(r.type, 4);
   assert.equal(r.data.components[0].components[0].custom_id, 'votar:1');
+  // O abrir chama o @here (e só ele pode notificar).
+  assert.match(r.data.content, /^@here 🏆 O \*\*Awards 2026\*\* começou! Já dá para votar/);
+  assert.deepEqual(r.data.allowed_mentions, { parse: ['everyone'] });
+  assert.equal(r.data.flags, undefined);
 }
 
 /** Vota pela interface (escolhendo pelo ID da pessoa) e confirma. */
