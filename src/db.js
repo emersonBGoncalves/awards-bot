@@ -106,7 +106,7 @@ export const mudarStatus = (DB, id, status, canal = null) =>
 export const definirCanalResultado = (DB, id, canal) =>
   DB.prepare('UPDATE awards SET result_channel = ? WHERE id = ?').bind(canal, id).run();
 
-/** Avança a revelação só se ninguém avançou antes (evita prêmio repetido em clique duplo). */
+/** Marca o resultado como postado (reveal_pos 0 → 1) só se ninguém marcou antes: evita postar duas vezes num clique duplo. */
 export async function avancarRevelacao(DB, id, de, para) {
   const r = await DB.prepare('UPDATE awards SET reveal_pos = ? WHERE id = ? AND reveal_pos = ?').bind(para, id, de).run();
   return r.meta.changes > 0;

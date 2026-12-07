@@ -87,22 +87,9 @@ async function votarTudo(user, escolhas, confirmar = true) {
   return tela;
 }
 
-/** Clica em "Revelar próximo" até o fim e devolve os cartões e o resumo. */
-async function revelarTudoUmPorUm() {
-  const cartoes = [];
-  let mensagens = [];
-  for (let k = 0; k < 50; k++) {
-    enviados = [];
-    const r = await clique('rev:prox:1', 'admin', undefined, ADMIN);
-    assert.equal(r.type, 7);
-    await esperarEnvios();
-    if (!enviados.length) break;
-    cartoes.push(enviados[0].corpo);
-    mensagens = enviados.slice(1).map((m) => m.corpo.content);
-    if (!enviados[0].corpo.components?.length) break;
-  }
-  return { cartoes, resumo: mensagens.join('\n') };
-}
+/** Clica num botão da pergunta do encerrar (a mensagem clicada vem junto, como o Discord manda). */
+const escolherNoEncerrar = (custom_id, conteudo, user = 'admin', perms = ADMIN) =>
+  tratar({ ...base(user, perms), type: 3, message: { content: conteudo }, data: { custom_id } }, env, ctx);
 
 test('ping do Discord', async () => {
   assert.deepEqual(await tratar({ type: 1 }, env, ctx), { type: 1 });
@@ -112,7 +99,6 @@ test('primeiro Awards já vem com as 20 perguntas de sempre', async () => {
   const criado = await cmd('criar'); // sem nome: "Awards" + o ano atual
   assert.match(criado.data.content, new RegExp(`\\*\\*Awards ${anoAtual()}\\*\\* criado`));
   assert.match(criado.data.content, /Já cadastrei as \*\*20 perguntas\*\*/);
-  assert.doesNotMatch(criado.data.content, /indicados/);
   assert.equal(anoAtual(new Date('2027-01-01T01:00:00Z')), 2026, 'virada do ano no horário de Brasília');
   const ver = await cmd('ver');
   assert.match(ver.data.embeds[0].description, /Perguntas \(20\)\*\*\n1\. "Amigo" revelação do ano/);
@@ -142,19 +128,18 @@ test('qualquer um do servidor vota, em qualquer pessoa pelo @ (até em si mesmo)
   assert.deepEqual(tela.data.components[0].components[0].default_values, [{ id: 'estranho', type: 'user' }], 'o voto atual vem marcado');
   assert.match(tela.data.embeds[0].description, /Seu voto: <@estranho>/);
 
-  await clique('v:1:1', 'estranho', ['semapelido']); // sem apelido no servidor: usa o nome global
+  await clique('v:1:1', 'estranho', ['semapelido']);
   const revisao = await clique('r:1', 'estranho');
   assert.match(revisao.data.embeds[0].description, /↳ <@estranho>[\s\S]*↳ <@semapelido>[\s\S]*↳ \*em branco\*/);
   await clique('ok:1', 'estranho');
 
-  await encerrar();
-  const { cartoes } = await revelarTudoUmPorUm();
-  assert.match(cartoes[0].embeds[0].description, /# 🏆 user\\_estranho\n<@estranho> · \*\*1 voto\*\*/);
-  assert.match(cartoes[1].embeds[0].description, /# 🏆 Global\n<@semapelido>/);
-  assert.match(cartoes[2].embeds[0].description, /Ninguém recebeu voto/);
+  const r = await encerrar();
+  assert.equal(r.data.flags, undefined, 'o resultado é público');
+  assert.match(r.data.content, /\*\*"Amigo" mais animado do ano:\*\* <@estranho> · 1 voto\n/);
+  assert.match(r.data.content, /\*\*"Amigo" AFK do ano:\*\* ninguém 🦗/);
 });
 
-test('votação completa: secreta, só conta quem confirmou, e revela no formato certo', async () => {
+test('votação completa: secreta, só conta quem confirmou, e o resultado sai numa citação só', async () => {
   await prepararAwards();
   await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
   await votarTudo('bia', ['emerson', 'tioa', 'daniel']);
@@ -177,74 +162,52 @@ test('votação completa: secreta, só conta quem confirmou, e revela no formato
   assert.match(mudou.data.embeds[0].description, /já estão confirmados/);
   await clique('v:1:0', 'caio', ['vitor']);
 
-  // Com empate, o encerrar pergunta: desempatar ou revelar assim mesmo. Ainda não sai a revelação.
+  // Com empate, o encerrar pergunta: desempatar ou postar assim mesmo. Ainda não sai o resultado.
   const fechou = await encerrar();
+  assert.match(fechou.data.content, /^🔒 A votação do \*\*Awards 2026\*\* foi encerrada com \*\*4\*\* votos confirmados/);
   assert.match(fechou.data.content, /Deu empate em \*\*2 perguntas\*\*/);
-  assert.doesNotMatch(fechou.data.content, /Vitor|Tio A/, 'a pergunta não entrega quem empatou');
+  assert.doesNotMatch(fechou.data.content, /<@/, 'a pergunta não entrega quem empatou');
   assert.deepEqual(fechou.data.components[0].components.map((b) => b.custom_id), ['fim:des:1', 'fim:rev:1']);
   assert.equal(enviados.length, 0);
-  const curioso = await clique('fim:rev:1', 'ana');
+  const curioso = await escolherNoEncerrar('fim:rev:1', fechou.data.content, 'ana', '0');
   assert.match(curioso.data.content, /Só quem organiza/);
 
-  // "Revelar assim mesmo": a própria mensagem vira o cartão com os botões da revelação.
-  const intro = await tratar(
-    { ...base('admin', ADMIN), type: 3, message: { content: fechou.data.content }, data: { custom_id: 'fim:rev:1' } },
-    env,
-    ctx,
-  );
-  assert.equal(intro.type, 7);
-  assert.match(intro.data.content, /^🔒 A votação[\s\S]*Vai ficar empatado mesmo/);
-  assert.doesNotMatch(intro.data.content, /Desempatar antes/);
-  assert.match(intro.data.embeds[0].description, /4 pessoas votaram/);
-  assert.equal(intro.data.components[0].components[0].custom_id, 'rev:prox:1');
-  // Quem não organiza não revela.
-  const negado = await clique('rev:prox:1', 'ana');
-  assert.equal(negado.data.flags, 64);
-
-  const { cartoes, resumo } = await revelarTudoUmPorUm();
-  assert.equal(cartoes.length, 5, '3 perguntas, o "E..." e o prêmio final');
-  assert.equal(cartoes[0].embeds[0].title, '"Amigo" mais animado do ano');
-  assert.match(cartoes[0].embeds[0].description, /# 🏆 Emerson\n<@emerson> · \*\*3 votos\*\*/);
-  assert.match(cartoes[0].embeds[0].description, /▸ Vitor · 1/);
-  assert.match(cartoes[1].embeds[0].description, /Tio A & Vitor\n\*\*Empate!\*\* 2 votos para cada\n<@tioa> <@vitor>/);
-  assert.match(cartoes[3].embeds[0].description, /^# E\.\.\./);
-  assert.match(cartoes[4].embeds[0].description, /# 👑 Emerson\n<@emerson> · \*\*2 prêmios\*\*/);
-  assert.deepEqual(cartoes[4].components, [], 'o último cartão não tem botões');
-
+  // "Postar o resultado assim mesmo": a própria mensagem vira o resultado.
+  const r = await escolherNoEncerrar('fim:rev:1', fechou.data.content);
+  assert.equal(r.type, 7);
+  assert.deepEqual(r.data.components, []);
   assert.equal(
-    resumo,
+    r.data.content,
     [
-      '# 🏆 Awards 2026',
-      '-# O resultado completo, para guardar',
+      '>>> 🏆 **Awards 2026** · 4 pessoas votaram',
       '',
-      '> ### "Amigo" mais animado do ano',
-      '> 🏆 <@emerson> · **3 votos**',
+      '**"Amigo" mais animado do ano:** <@emerson> · 3 votos',
+      '**"Amigo" mais otaku do ano:** <@tioa> / <@vitor> · empate, 2 votos cada',
+      '**"Amigo" AFK do ano:** <@daniel> / <@emerson> · empate, 2 votos cada',
       '',
-      '> ### "Amigo" mais otaku do ano',
-      '> 🤝 <@tioa> & <@vitor> · **empate, 2 votos cada**',
-      '',
-      '> ### "Amigo" AFK do ano',
-      '> 🤝 <@daniel> & <@emerson> · **empate, 2 votos cada**',
-      '',
-      '## 👑 Melhor "amigo" do ano',
-      '> 🏆 <@emerson>',
-      '> -# 🥈 <@daniel> 1 · 🥈 <@tioa> 1 · 🥈 <@vitor> 1',
+      '👑 **Melhor "amigo" do ano:** <@emerson>',
     ].join('\n'),
   );
 
-  const deNovo = await clique('rev:prox:1', 'admin', undefined, ADMIN);
-  assert.deepEqual(deNovo.data.components, [], 'depois do fim não revela de novo');
+  // Clique duplo não posta de novo, e depois de postado não dá mais para desempatar.
+  const deNovo = await escolherNoEncerrar('fim:rev:1', fechou.data.content);
+  assert.deepEqual(deNovo.data, { allowed_mentions: { parse: [] }, components: [] });
+  const tarde = await cmd('desempate');
+  assert.match(tarde.data.content, /resultado já foi postado/);
+  const outro = await cmd('encerrar');
+  assert.match(outro.data.content, /resultado já foi postado/);
 });
 
-test('desempate: revota só entre os empatados, e depois o prêmio final', async () => {
+test('desempate: revota só entre os empatados; o prêmio final nunca desempata', async () => {
   await prepararAwards();
   await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
   await votarTudo('bia', ['vitor', 'tioa', 'emerson']);
-  await encerrar();
+  const fechou = await encerrar();
 
   // "Desempatar": a mensagem do encerrar vira o aviso do desempate, com o botão Votar.
-  const r1 = await clique('fim:des:1', 'admin', undefined, ADMIN);
+  const r1 = await escolherNoEncerrar('fim:des:1', fechou.data.content);
   assert.equal(r1.type, 7);
+  assert.match(r1.data.content, /foi encerrada com \*\*2\*\* votos confirmados\.\n\n⚖️ Vamos desempatar!$/);
   assert.deepEqual(r1.data.components[0].components.map((b) => b.custom_id), ['votar:1']);
   assert.match(r1.data.embeds[0].description, /Deu empate em 3 perguntas/);
   assert.match(r1.data.embeds[0].description, /<@emerson> x <@vitor>/);
@@ -263,49 +226,36 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
   assert.match(st.data.content, /desempate 1/);
   const fim1 = await encerrar();
   // Animado: Vitor; otaku: Tio A; AFK: empatou de novo (Daniel 1 x Emerson 1).
+  assert.match(fim1.data.content, /^🔒 O desempate foi encerrado com \*\*2\*\* votos confirmados/);
   assert.match(fim1.data.content, /Deu empate em \*\*1 pergunta\*\*/);
 
   await cmd('desempate'); // o comando também abre o desempate
   await votarTudo('duda', ['emerson']);
+  // Agora Vitor, Tio A e Emerson têm 1 prêmio cada: o prêmio final empata, mas não pede desempate.
   const fim2 = await encerrar();
-  // Agora Vitor, Tio A e Emerson têm 1 prêmio cada: o prêmio final empata, mas ele não tem voto e não pede desempate.
-  assert.match(fim2.data.content, /esperar a revelação/);
   assert.equal(fim2.data.components, undefined);
-  const semEmpate = await cmd('desempate');
-  assert.match(semEmpate.data.content, /Não há nenhum empate/);
-
-  const { cartoes, resumo } = await revelarTudoUmPorUm();
-  assert.match(cartoes[0].embeds[0].description, /# 🏆 Vitor\n<@vitor> · \*\*1 voto\*\*\n⚖️ Desempate: Vitor 2 x Emerson 0/);
-  // AFK empatou na 1ª rodada de desempate e foi decidido na 2ª.
-  assert.match(cartoes[2].embeds[0].description, /# 🏆 Emerson\n<@emerson> · \*\*1 voto\*\*\n⚖️ Desempate: Emerson 1 x Daniel 0/);
-  assert.doesNotMatch(cartoes[4].embeds[0].description, /Desempate/);
-  assert.match(resumo, /> 🏆 <@vitor> · \*\*1 voto\*\*\n> -# ⚖️ Levou no desempate: 2 x 0/);
-  assert.match(resumo, /## 👑 Melhor "amigo" do ano\n> 🤝 <@emerson>, <@tioa> & <@vitor> · \*\*empate\*\*$/);
+  assert.equal(
+    fim2.data.content,
+    [
+      '>>> 🏆 **Awards 2026** · 2 pessoas votaram',
+      '',
+      '**"Amigo" mais animado do ano:** <@vitor> · 1 voto · ⚖️ 2 x 0 no desempate',
+      '**"Amigo" mais otaku do ano:** <@tioa> · 1 voto · ⚖️ 2 x 0 no desempate',
+      '**"Amigo" AFK do ano:** <@emerson> · 1 voto · ⚖️ 1 x 0 no desempate',
+      '',
+      '👑 **Melhor "amigo" do ano:** <@emerson> / <@tioa> / <@vitor> · empate',
+    ].join('\n'),
+  );
 });
 
-test('revelar tudo de uma vez agrupa os cartões e manda o resumo', async () => {
-  await prepararAwards();
-  await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
-  await encerrar();
-  await clique('rev:prox:1', 'admin', undefined, ADMIN);
-  await esperarEnvios();
-  enviados = [];
-  await clique('rev:tudo:1', 'admin', undefined, ADMIN);
-  await esperarEnvios();
-  assert.equal(enviados[0].corpo.embeds.length, 4, 'otaku, AFK, E... e prêmio final');
-  assert.match(enviados.at(-1).corpo.content, /Melhor "amigo" do ano/);
-  const tarde = await cmd('desempate');
-  assert.match(tarde.data.content, /revelação já começou/);
-});
-
-test('encerrar com canal de destino: aviso, revelação e resumo saem lá', async () => {
+test('encerrar com canal de destino: o resultado sai lá', async () => {
   env.DISCORD_TOKEN = 'token-falso';
   await prepararAwards();
   await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
 
   // Sem permissão no canal: avisa e NÃO fecha a votação.
   globalThis.fetch = async () => new Response('{"message":"Missing Access"}', { status: 403 });
-  const negado = await encerrar([{ name: 'canal', value: 'c-resultados' }]);
+  const negado = await cmd('encerrar', [{ name: 'canal', value: 'c-resultados' }]);
   assert.match(negado.data.content, /Não consigo escrever em <#c-resultados>/);
   assert.equal((await env.DB.prepare('SELECT status FROM awards').first()).status, 'aberto');
 
@@ -318,11 +268,46 @@ test('encerrar com canal de destino: aviso, revelação e resumo saem lá', asyn
   };
   const fechou = await encerrar([{ name: 'canal', value: 'c-resultados' }]);
   assert.equal(fechou.data.flags, 64);
-  assert.match(fechou.data.content, /aviso e os botões da revelação foram para <#c-resultados>/);
-  assert.match(noCanal[0].content, /encerrado com \*\*1\*\* voto confirmado/);
+  assert.match(fechou.data.content, /resultado foi para <#c-resultados>/);
+  assert.equal(noCanal.length, 1);
+  assert.match(noCanal[0].content, /^>>> 🏆 \*\*Awards 2026\*\* · 1 pessoa votou/);
+});
 
-  await esperarEnvios();
-  assert.equal(noCanal[1].components[0].components[0].custom_id, 'rev:prox:1', 'os botões da revelação também vão para lá');
+test('empate com canal de destino: a pergunta fica aqui e o resultado vai para lá', async () => {
+  env.DISCORD_TOKEN = 'token-falso';
+  await prepararAwards();
+  await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
+  await votarTudo('bia', ['vitor', 'vitor', 'daniel']);
+  const noCanal = [];
+  globalThis.fetch = async (url, init = {}) => {
+    noCanal.push({ url: String(url), corpo: JSON.parse(init.body) });
+    return new Response('{}', { status: 200 });
+  };
+  const fechou = await encerrar([{ name: 'canal', value: 'c-resultados' }]);
+  assert.equal(fechou.data.flags, undefined, 'a pergunta é pública, no canal do comando');
+  assert.equal(noCanal.length, 0);
+  const r = await escolherNoEncerrar('fim:rev:1', fechou.data.content);
+  assert.match(r.data.content, /📜 Ficou empatado mesmo! O resultado está em <#c-resultados>\.$/);
+  assert.deepEqual(r.data.components, []);
+  assert.equal(noCanal.length, 1);
+  assert.match(noCanal[0].url, /\/channels\/c-resultados\/messages/);
+  assert.match(noCanal[0].corpo.content, /<@emerson> \/ <@vitor> · empate, 1 voto cada/);
+});
+
+test('resultado grande é dividido em mensagens, todas em citação', async () => {
+  await cmd('criar', [{ name: 'nome', value: 'Awards 2026' }]);
+  const titulos = Array.from({ length: 25 }, (_, k) => `"Amigo" com um título bem comprido de propósito número ${k + 1} do ano`);
+  await perguntas(titulos.join('\n'));
+  await cmd('abrir');
+  await votarTudo('ana', titulos.map((_, k) => (k % 2 ? 'emerson' : 'vitor')));
+  const r = await encerrar();
+  const partes = [r.data.content, ...enviados.map((m) => m.corpo.content)];
+  assert.ok(partes.length > 1);
+  for (const p of partes) {
+    assert.ok(p.startsWith('>>> '), p.slice(0, 20));
+    assert.ok(p.length <= 2000);
+  }
+  assert.match(partes.at(-1), /👑 \*\*Melhor "amigo" do ano:\*\* <@vitor>$/); // Vitor leva 13 de 25
 });
 
 test('apagar deixa escolher qual Awards e só apaga depois do botão', async () => {
@@ -363,20 +348,13 @@ test('novo Awards copia as perguntas do anterior', async () => {
   assert.match(ver.data.embeds[0].description, /Perguntas \(3\)\*\*\n1\. "Amigo" mais animado do ano/);
 });
 
-test('nomes com * ou _ aparecem certinho no resultado', async () => {
+test('títulos com * ou _ aparecem certinho no resultado', async () => {
   await cmd('criar', [{ name: 'nome', value: 'Awards' }]);
   await perguntas('Mais *top*');
   await cmd('abrir');
   await votarTudo('ana', ['xx']);
-  await encerrar();
-  enviados = [];
-  await clique('rev:tudo:1', 'admin', undefined, ADMIN);
-  await esperarEnvios();
-  const cartao = enviados[0].corpo.embeds[0];
-  assert.equal(cartao.title, 'Mais *top*');
-  assert.match(cartao.description, /# 🏆 x\\_x/);
-  const resumo = enviados.map((m) => m.corpo.content ?? '').join('\n');
-  assert.match(resumo, /> ### Mais \\\*top\\\*\n> 🏆 <@xx>/);
+  const r = await encerrar();
+  assert.match(r.data.content, /\*\*Mais \\\*top\\\*:\*\* <@xx> · 1 voto/);
 });
 
 test('o Worker confere a assinatura do Discord', async () => {

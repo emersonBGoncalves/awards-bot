@@ -2,7 +2,7 @@
 
 Bot de Discord para o **Awards do servidor**: aquela votação de fim de ano com perguntas como
 *"Amigo" mais animado do ano*, em que cada pessoa escolhe 1 pessoa do servidor (pelo @) por pergunta, com **voto secreto**,
-e depois os prêmios são **revelados um por um** ao vivo na call.
+e no fim o bot posta o resultado.
 
 - Roda de graça na **Cloudflare** (Workers + banco D1). Fica no ar o tempo todo, sem PC ligado.
 - Não usa biblioteca nem conexão permanente com o Discord: cada clique chega por HTTP e é respondido na hora.
@@ -18,7 +18,7 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 | `/awards ver` | Mostra as perguntas e quantos votaram. |
 | `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal. |
 | `/awards status` | Quantas pessoas confirmaram (sem dizer quem nem em quem). |
-| `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate). Sem empate, já posta o cartão com os botões **Revelar próximo 🏆** e **Revelar tudo ⏩**. Com empate, pergunta: **⚖️ Desempatar** (nova votação só entre os empatados) ou **🏆 Revelar assim mesmo**. O `canal:` opcional é o destino do aviso e da revelação. |
+| `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate) e posta o resultado final. Com empate, pergunta antes: **⚖️ Desempatar** (nova votação só entre os empatados) ou **📜 Postar o resultado assim mesmo**. O `canal:` opcional é onde o resultado sai (padrão: o canal do comando). |
 | `/awards desempate` | Abre o desempate pelo comando, igual ao botão **⚖️ Desempatar** (se a mensagem do encerrar se perder). |
 | `/awards apagar` | Apaga o Awards atual (pede confirmação). |
 
@@ -29,18 +29,20 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 Clicar em **🗳️ Votar**. As telas aparecem **só para você** (mensagens efêmeras): uma pergunta por vez,
 o menu de pessoas, e no fim a revisão com o botão **Confirmar votos**. Dá para mudar até a votação fechar.
 
-### A revelação
+### O resultado
 
-Cada clique em **Revelar próximo** posta um cartão com o vencedor, os votos e quem mais foi votado.
-Depois da última pergunta vem o *"E..."* e o cartão do prêmio final, com o ranking de quem levou mais troféus.
-No fim sai sozinho o resultado completo em texto, no formato de sempre:
+Sai numa citação só, uma linha por prêmio:
 
-> O prêmio de ***'"Amigo" mais animado do ano'*** foi para: 🏆 ***Emerson*** com **7** votos
-> O prêmio de ***'"Amigo" mais otaku do ano'*** foi para: 🏆 ***Vitor / Tio A*** - Empate - **3 / 3** votos
+> 🏆 **Awards 2026** · 12 pessoas votaram
+>
+> **"Amigo" mais animado do ano:** @Emerson · 7 votos
+> **"Amigo" mais otaku do ano:** @Tio A / @Vitor · empate, 3 votos cada
+>
+> 👑 **Melhor "amigo" do ano:** @Emerson
 
 O prêmio final vai para quem ganhou mais perguntas (empate numa pergunta conta para todos os empatados).
 Ele não tem voto, então nunca vai para desempate: se empatar, fica empatado.
-No resultado aparece o apelido da pessoa no servidor e a menção dela.
+As menções (@) não notificam ninguém.
 
 ### Sobre o sigilo
 
