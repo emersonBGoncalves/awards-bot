@@ -3,7 +3,10 @@
 export const awardAtual = (DB, guild) =>
   DB.prepare('SELECT * FROM awards WHERE guild_id = ? ORDER BY id DESC LIMIT 1').bind(guild).first();
 
-export const awardPorId = (DB, id) => DB.prepare('SELECT * FROM awards WHERE id = ?').bind(id).first();
+export const awardsDoServidor = async (DB, guild) =>
+  (await DB.prepare('SELECT id, name, status FROM awards WHERE guild_id = ? ORDER BY id DESC').bind(guild).all()).results;
+
+export const awardPorId =(DB, id) => DB.prepare('SELECT * FROM awards WHERE id = ?').bind(id).first();
 
 export async function criarAward(DB, { guild, nome, final, autor }) {
   const r = await DB.prepare(

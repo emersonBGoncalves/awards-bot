@@ -2,7 +2,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { criarD1 } from './d1-falso.js';
-import { tratar } from '../src/bot.js';
+import { tratar, anoAtual } from '../src/bot.js';
 import worker from '../src/index.js';
 
 const SQL = readFileSync(new URL('../migrations/0001_inicial.sql', import.meta.url), 'utf8');
@@ -103,8 +103,10 @@ test('ping do Discord', async () => {
 });
 
 test('primeiro Awards já vem com as 20 perguntas de sempre; indicados abrem vazios', async () => {
-  const criado = await cmd('criar', [{ name: 'nome', value: 'Awards 2026' }]);
+  const criado = await cmd('criar'); // sem nome: "Awards" + o ano atual
+  assert.match(criado.data.content, new RegExp(`\\*\\*Awards ${anoAtual()}\\*\\* criado`));
   assert.match(criado.data.content, /Já cadastrei as \*\*20 perguntas\*\*/);
+  assert.equal(anoAtual(new Date('2027-01-01T01:00:00Z')), 2026, 'virada do ano no horário de Brasília');
   const ver = await cmd('ver');
   assert.match(ver.data.embeds[0].description, /Perguntas \(20\)\*\*\n1\. "Amigo" revelação do ano/);
   const cat = await cmd('categorias');
@@ -319,6 +321,25 @@ test('encerrar com canal de destino: aviso, revelação e resumo saem lá', asyn
   assert.match(res.data.content, /resumo foi para <#c-resultados>/);
   await esperarEnvios();
   assert.match(noCanal[2].content, /resultado completo/);
+});
+
+test('apagar deixa escolher qual Awards e só apaga depois do botão', async () => {
+  await prepararAwards();
+  await cmd('encerrar');
+  await cmd('criar', [{ name: 'nome', value: 'Awards 2027' }]);
+  const lista = await tratar(
+    { ...base('admin', ADMIN), type: 4, data: { options: [{ name: 'apagar', options: [{ name: 'awards', value: '', focused: true }] }] } },
+    env,
+    ctx,
+  );
+  assert.deepEqual(lista.data.choices.map((c) => c.name), ['Awards 2027 · 📝 Rascunho', 'Awards 2026 · 🔒 Encerrado']);
+
+  const pergunta = await cmd('apagar', [{ name: 'awards', value: '1' }]);
+  assert.match(pergunta.data.content, /Apagar o \*\*Awards 2026\*\*/);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM awards').first()).n, 2, 'nada some antes do botão');
+  await clique('apagar:1', 'admin', undefined, ADMIN);
+  const restam = (await env.DB.prepare('SELECT name FROM awards').all()).results.map((r) => r.name);
+  assert.deepEqual(restam, ['Awards 2027']);
 });
 
 test('votar depois de encerrar é recusado', async () => {

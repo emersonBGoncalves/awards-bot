@@ -33,6 +33,9 @@ export async function chaveEleitor(segredo, awardId, userId) {
   return [...new Uint8Array(assinatura)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Ano no horário de Brasília (o Awards de dezembro é do ano que está acabando). */
+export const anoAtual = (agora = new Date()) => new Date(agora.getTime() - 3 * 3600 * 1000).getUTCFullYear();
+
 const botoesRevelar = (id) =>
   linha(botao('Revelar próximo 🏆', `rev:prox:${id}`, 1), botao('Revelar tudo ⏩', `rev:tudo:${id}`, 2));
 
@@ -56,7 +59,7 @@ async function comando(i, env, ctx) {
   if (sub?.name === 'criar') {
     if (aw && aw.status !== 'encerrado')
       return erro(`Já existe o **${escapar(aw.name)}** em andamento (${SITUACAO[aw.status]}). Termine ele ou use \`/awards apagar\`.`);
-    const nome = opcoes.nome.trim();
+    const nome = opcoes.nome?.trim() || `Awards ${anoAtual()}`;
     const id = await db.criarAward(env.DB, {
       guild: i.guild_id,
       nome,
@@ -135,13 +138,19 @@ async function comando(i, env, ctx) {
       return (await publicar(i, env, ctx, destino, resumo.map((content) => ({ content })), '📜 O resumo foi')).resposta;
     }
     case 'apagar': {
-      const { confirmados } = await db.participacao(env.DB, aw.id);
+      // Escolhido na lista (autocompletar) ou, sem escolha, o Awards mais recente.
+      let alvo = aw;
+      if (opcoes.awards) {
+        alvo = await db.awardPorId(env.DB, Number(opcoes.awards));
+        if (!alvo || alvo.guild_id !== i.guild_id) return erro('Não achei esse Awards. Escolha um da lista que aparece ao digitar.');
+      }
+      const [{ confirmados }, cats] = await Promise.all([db.participacao(env.DB, alvo.id), db.categorias(env.DB, alvo.id)]);
       return mensagem(
         {
           content:
-            `🗑️ Apagar o **${escapar(aw.name)}** (${SITUACAO[aw.status]}, ${confirmados} ${confirmados === 1 ? 'voto' : 'votos'})? ` +
-            'Perguntas, indicados e votos somem para sempre.',
-          components: [linha(botao('Apagar de vez', `apagar:${aw.id}`, 4))],
+            `🗑️ Apagar o **${escapar(alvo.name)}** (${SITUACAO[alvo.status]}, ${cats.length} perguntas, ${confirmados} ${confirmados === 1 ? 'voto' : 'votos'})?\n` +
+            'Perguntas, indicados e votos somem **para sempre**. Se não for isso, é só ignorar esta mensagem.',
+          components: [linha(botao('Apagar de vez', `apagar:${alvo.id}`, 4))],
         },
         { efemera: true },
       );
@@ -180,8 +189,17 @@ function problemaNoCanal(status, canal) {
 
 /** Autocompletar da opção "categoria" do /awards indicados. */
 async function sugerirCategorias(i, env) {
-  const aw = await db.awardAtual(env.DB, i.guild_id);
   const digitado = String(i.data.options?.[0]?.options?.find((o) => o.focused)?.value ?? '').toLocaleLowerCase('pt-BR');
+  if (i.data.options?.[0]?.name === 'apagar') {
+    // Lista os Awards do servidor, do mais novo para o mais antigo.
+    const todos = await db.awardsDoServidor(env.DB, i.guild_id);
+    const choices = todos
+      .map((a) => ({ name: corta(`${a.name} · ${SITUACAO[a.status]}`, 100), value: String(a.id) }))
+      .filter((c) => c.name.toLocaleLowerCase('pt-BR').includes(digitado))
+      .slice(0, 25);
+    return { type: R.SUGESTOES, data: { choices } };
+  }
+  const aw = await db.awardAtual(env.DB, i.guild_id);
   const cats = aw ? await db.categorias(env.DB, aw.id) : [];
   const choices = cats
     .map((c, k) => ({ name: corta(`${k + 1}. ${c.title}`, 100), value: String(c.id) }))

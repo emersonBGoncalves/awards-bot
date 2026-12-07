@@ -14,7 +14,7 @@ export const COMANDOS = [
     integration_types: [0],
     options: [
       sub('criar', 'Cria um Awards novo (começa como rascunho)', [
-        { type: 3, name: 'nome', description: 'Ex.: Awards 2026', required: true, max_length: 80 },
+        { type: 3, name: 'nome', description: 'Padrão: Awards + o ano atual', required: false, max_length: 80 },
         { type: 3, name: 'premio_final', description: 'Padrão: Melhor "amigo" do ano', required: false, max_length: 120 },
       ]),
       sub('categorias', 'Edita as perguntas (uma por linha, até 25)'),
@@ -34,7 +34,9 @@ export const COMANDOS = [
       sub('desempate', 'Abre uma nova rodada só com as perguntas que empataram (opcional)'),
       sub('revelar', 'Revela os prêmios um por um', [{ type: 7, name: 'canal', description: 'Canal da revelação (padrão: o escolhido no encerrar, ou este)', required: false, channel_types: [0, 5] }]),
       sub('resumo', 'Posta o resultado completo em texto, para guardar', [{ type: 7, name: 'canal', description: 'Canal do resumo (padrão: o escolhido no encerrar, ou este)', required: false, channel_types: [0, 5] }]),
-      sub('apagar', 'Apaga o Awards atual (pede confirmação)'),
+      sub('apagar', 'Apaga um Awards (pede confirmação)', [
+        { type: 3, name: 'awards', description: 'Qual apagar (padrão: o mais recente)', required: false, autocomplete: true },
+      ]),
     ],
   },
 ];
