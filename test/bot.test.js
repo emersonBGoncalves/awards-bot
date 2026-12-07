@@ -91,6 +91,9 @@ async function votarTudo(user, escolhas, confirmar = true) {
   return tela;
 }
 
+/** Texto do resultado: as descrições dos cartões da mensagem. */
+const textoDe = (dados) => dados.embeds.map((e) => e.description).join('\n');
+
 /** Clica num botão da pergunta do encerrar (a mensagem clicada vem junto, como o Discord manda). */
 const escolherNoEncerrar = (custom_id, conteudo, user = 'admin', perms = ADMIN) =>
   tratar({ ...base(user, perms), type: 3, message: { content: conteudo }, data: { custom_id } }, env, ctx);
@@ -139,8 +142,8 @@ test('qualquer um do servidor vota, em qualquer pessoa pelo @ (até em si mesmo)
 
   const r = await encerrar();
   assert.equal(r.data.flags, undefined, 'o resultado é público');
-  assert.match(r.data.content, /\*\*"Amigo" mais animado do ano:\*\* <@estranho> · \*\*1 voto\*\*\n/);
-  assert.match(r.data.content, /\*\*"Amigo" AFK do ano:\*\* \*\*ninguém\*\* 🦗/);
+  assert.match(textoDe(r.data), /\*\*"Amigo" mais animado do ano:\*\* <@estranho> · \*\*1 voto\*\*\n/);
+  assert.match(textoDe(r.data), /\*\*"Amigo" AFK do ano:\*\* \*\*ninguém\*\* 🦗/);
 });
 
 test('votação completa: secreta, só conta quem confirmou, e o resultado sai numa citação só', async () => {
@@ -180,16 +183,20 @@ test('votação completa: secreta, só conta quem confirmou, e o resultado sai n
   const r = await escolherNoEncerrar('fim:rev:1', fechou.data.content);
   assert.equal(r.type, 7);
   assert.deepEqual(r.data.components, []);
+  assert.match(r.data.content, /^🔒 A votação[\s\S]*\n\n📜 Ficou empatado mesmo!$/);
+  // Um cartão com a barra dourada: perguntas no tamanho normal e o prêmio final grande.
+  assert.equal(r.data.embeds.length, 1);
+  assert.equal(r.data.embeds[0].color, 0xf1c40f);
+  assert.equal(r.data.embeds[0].title, '🏆 Awards 2026');
+  assert.deepEqual(r.data.embeds[0].footer, { text: '4 pessoas votaram' });
   assert.equal(
-    r.data.content,
+    r.data.embeds[0].description,
     [
-      '>>> 🏆 **Awards 2026 · 4 pessoas votaram**',
-      '',
       '**"Amigo" mais animado do ano:** <@emerson> · **3 votos**',
       '**"Amigo" mais otaku do ano:** <@tioa> / <@vitor> · **empate, 2 votos cada**',
       '**"Amigo" AFK do ano:** <@daniel> / <@emerson> · **empate, 2 votos cada**',
       '',
-      '👑 **Melhor "amigo" do ano:** <@emerson>',
+      '## 👑 **Melhor "amigo" do ano:** <@emerson>',
     ].join('\n'),
   );
 
@@ -249,16 +256,15 @@ test('desempate: revota só entre os empatados; o prêmio final nunca desempata'
   // Agora Vitor, Tio A e Emerson têm 1 prêmio cada: o prêmio final empata, mas não pede desempate.
   const fim2 = await encerrar();
   assert.equal(fim2.data.components, undefined);
+  assert.equal(fim2.data.embeds[0].footer.text, '2 pessoas votaram');
   assert.equal(
-    fim2.data.content,
+    textoDe(fim2.data),
     [
-      '>>> 🏆 **Awards 2026 · 2 pessoas votaram**',
-      '',
       '**"Amigo" mais animado do ano:** <@vitor> · **1 voto** · ⚖️ **2 x 0 no desempate**',
       '**"Amigo" mais otaku do ano:** <@tioa> · **1 voto** · ⚖️ **2 x 0 no desempate**',
       '**"Amigo" AFK do ano:** <@emerson> · **1 voto** · ⚖️ **1 x 0 no desempate**',
       '',
-      '👑 **Melhor "amigo" do ano:** <@emerson> / <@tioa> / <@vitor> · **empate**',
+      '## 👑 **Melhor "amigo" do ano:** <@emerson> / <@tioa> / <@vitor> · **empate**',
     ].join('\n'),
   );
 });
@@ -285,7 +291,8 @@ test('encerrar com canal de destino: o resultado sai lá', async () => {
   assert.equal(fechou.data.flags, 64);
   assert.match(fechou.data.content, /resultado foi para <#c-resultados>/);
   assert.equal(noCanal.length, 1);
-  assert.match(noCanal[0].content, /^>>> 🏆 \*\*Awards 2026 · 1 pessoa votou\*\*/);
+  assert.equal(noCanal[0].embeds[0].title, '🏆 Awards 2026');
+  assert.equal(noCanal[0].embeds[0].footer.text, '1 pessoa votou');
 });
 
 test('empate com canal de destino: a pergunta fica aqui e o resultado vai para lá', async () => {
@@ -306,23 +313,26 @@ test('empate com canal de destino: a pergunta fica aqui e o resultado vai para l
   assert.deepEqual(r.data.components, []);
   assert.equal(noCanal.length, 1);
   assert.match(noCanal[0].url, /\/channels\/c-resultados\/messages/);
-  assert.match(noCanal[0].corpo.content, /<@emerson> \/ <@vitor> · \*\*empate, 1 voto cada\*\*/);
+  assert.match(textoDe(noCanal[0].corpo), /<@emerson> \/ <@vitor> · \*\*empate, 1 voto cada\*\*/);
 });
 
-test('resultado grande é dividido em mensagens, todas em citação', async () => {
+test('resultado grande continua em outro cartão, sem partir linha', async () => {
   await cmd('criar', [{ name: 'nome', value: 'Awards 2026' }]);
-  const titulos = Array.from({ length: 25 }, (_, k) => `"Amigo" com um título bem comprido de propósito número ${k + 1} do ano`);
+  const longo = ' bem comprido'.repeat(12);
+  const titulos = Array.from({ length: 25 }, (_, k) => `"Amigo" com um título${longo} número ${k + 1} do ano`);
   await perguntas(titulos.join('\n'));
   await cmd('abrir');
   await votarTudo('ana', titulos.map((_, k) => (k % 2 ? 'emerson' : 'vitor')));
   const r = await encerrar();
-  const partes = [r.data.content, ...enviados.map((m) => m.corpo.content)];
-  assert.ok(partes.length > 1);
-  for (const p of partes) {
-    assert.ok(p.startsWith('>>> '), p.slice(0, 20));
-    assert.ok(p.length <= 2000);
-  }
-  assert.match(partes.at(-1), /👑 \*\*Melhor "amigo" do ano:\*\* <@vitor>$/); // Vitor leva 13 de 25
+  const cartoes = [r.data, ...enviados.map((m) => m.corpo)].map((m) => m.embeds[0]);
+  assert.ok(cartoes.length > 1);
+  for (const c of cartoes) assert.ok(c.description.length <= 4096);
+  assert.equal(cartoes[0].title, '🏆 Awards 2026', 'o título só no primeiro');
+  assert.equal(cartoes.at(-1).title, undefined);
+  assert.equal(cartoes[0].footer, undefined, 'o rodapé só no último');
+  assert.equal(cartoes.at(-1).footer.text, '1 pessoa votou');
+  assert.equal(cartoes.map((c) => c.description).join('\n').match(/do ano:\*\*/g).length, 26, '25 perguntas e o prêmio final, inteiras');
+  assert.match(cartoes.at(-1).description, /## 👑 \*\*Melhor "amigo" do ano:\*\* <@vitor>$/); // Vitor leva 13 de 25
 });
 
 test('apagar deixa escolher qual Awards e só apaga depois do botão', async () => {
@@ -369,7 +379,7 @@ test('títulos com * ou _ aparecem certinho no resultado', async () => {
   await cmd('abrir');
   await votarTudo('ana', ['xx']);
   const r = await encerrar();
-  assert.match(r.data.content, /\*\*Mais \\\*top\\\*:\*\* <@xx> · \*\*1 voto\*\*/);
+  assert.match(textoDe(r.data), /\*\*Mais \\\*top\\\*:\*\* <@xx> · \*\*1 voto\*\*/);
 });
 
 test('o Worker confere a assinatura do Discord', async () => {

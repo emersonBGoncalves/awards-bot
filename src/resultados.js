@@ -96,25 +96,29 @@ function linhaMelhor(aw, melhor) {
 }
 
 /**
- * O resultado inteiro numa citação só (">>>"), uma linha por prêmio, dividido em mensagens de até ~1900 caracteres
- * (o limite do Discord é 2000) sem partir linha no meio.
+ * O resultado num cartão com a barra dourada (escolhido pelo usuário: citação deixa o texto apagado, e "##" em
+ * toda linha espaça demais): uma linha por pergunta no tamanho normal e o prêmio final grande ("##") no fim.
+ * Se passar do tamanho de um cartão, continua em outros, sem partir linha no meio. Devolve as mensagens a postar.
  */
-export function resultadoMensagens(aw, apuracao, melhor, eleitores, limite = 1900) {
-  const linhas = [
-    `🏆 **${escapar(aw.name)} · ${conta(eleitores, 'pessoa votou', 'pessoas votaram')}**`,
-    '',
-    ...apuracao.map(linhaPergunta),
-    '',
-    linhaMelhor(aw, melhor),
-  ].map((l) => corta(l, limite - 10));
-  const mensagens = [];
+export function resultadoMensagens(aw, apuracao, melhor, eleitores, limite = 3500) {
+  const linhas = [...apuracao.map(linhaPergunta), '', `## ${linhaMelhor(aw, melhor)}`].map((l) => corta(l, limite));
+  const partes = [];
   let atual = '';
   for (const l of linhas) {
     if (atual && atual.length + 1 + l.length > limite) {
-      mensagens.push(atual);
+      partes.push(atual);
       atual = l;
     } else atual = atual ? `${atual}\n${l}` : l;
   }
-  if (atual) mensagens.push(atual);
-  return mensagens.map((m) => `>>> ${m.replace(/^\n+/, '')}`);
+  if (atual) partes.push(atual);
+  return partes.map((description, k) => ({
+    embeds: [
+      {
+        color: OURO,
+        ...(k === 0 ? { title: corta(`🏆 ${aw.name}`, 256) } : {}),
+        description: description.replace(/^\n+/, ''),
+        ...(k === partes.length - 1 ? { footer: { text: conta(eleitores, 'pessoa votou', 'pessoas votaram') } } : {}),
+      },
+    ],
+  }));
 }

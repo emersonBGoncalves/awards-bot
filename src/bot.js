@@ -125,7 +125,7 @@ async function comando(i, env, ctx) {
         });
       }
       // Sem empate: o resultado final sai direto.
-      const { ok, resposta } = await publicar(i, env, ctx, destino, resultado.map((content) => ({ content })), '📜 O resultado foi');
+      const { ok, resposta } = await publicar(i, env, ctx, destino, resultado, '📜 O resultado foi');
       if (!ok) return resposta;
       await db.mudarStatus(env.DB, aw.id, 'encerrado');
       await db.avancarRevelacao(env.DB, aw.id, 0, 1); // marca como postado
@@ -433,12 +433,12 @@ async function decidirEmpate(i, env, ctx, escolha, id) {
   // Marca como postado antes de postar: um clique duplo não posta o resultado duas vezes.
   if (!(await db.avancarRevelacao(env.DB, aw.id, 0, 1))) return atualizar({ components: [] });
   const { resultado } = await montarResultado(env.DB, aw);
-  const mensagens = resultado.map((content) => ({ content }));
+  const mensagens = resultado;
   const destino = aw.result_channel;
   if (!destino || destino === i.channel_id) {
     // A própria mensagem vira o resultado.
     if (mensagens.length > 1) ctx.waitUntil(enviarEmOrdem(i.application_id, i.token, mensagens.slice(1)));
-    return atualizar({ ...mensagens[0], components: [] });
+    return atualizar({ content: `${avisoFim}\n\n📜 Ficou empatado mesmo!`, ...mensagens[0], components: [] });
   }
   const r = await enviarNoCanal(env.DISCORD_TOKEN, destino, mensagens[0]);
   if (!r.ok) {

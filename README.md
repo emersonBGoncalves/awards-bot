@@ -31,14 +31,13 @@ o menu de pessoas, e no fim a revisão com o botão **Confirmar votos**. Dá par
 
 ### O resultado
 
-Sai numa citação só, uma linha por prêmio:
+Sai num cartão com a barra dourada: uma linha por pergunta e, no fim, o prêmio final em letra grande.
 
-> 🏆 **Awards 2026 · 12 pessoas votaram**
->
+> **🏆 Awards 2026**
 > **"Amigo" mais animado do ano:** @Emerson · **7 votos**
 > **"Amigo" mais otaku do ano:** @Tio A / @Vitor · **empate, 3 votos cada**
->
-> 👑 **Melhor "amigo" do ano:** @Emerson
+> ## 👑 **Melhor "amigo" do ano:** @Emerson
+> <sub>12 pessoas votaram</sub>
 
 O prêmio final vai para quem ganhou mais perguntas (empate numa pergunta conta para todos os empatados).
 Ele não tem voto, então nunca vai para desempate: se empatar, fica empatado.
