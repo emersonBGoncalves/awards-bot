@@ -397,6 +397,9 @@ async function abrirDesempate(env, aw, responder = mensagem) {
     .map((e) => `**${escapar(e.titulo)}**\n↳ ${e.empatados.map((x) => `<@${x.id}>`).join(' x ')}`)
     .join('\n');
   return responder({
+    // Chama o @here para revotar; só esta mensagem e a do /awards abrir podem notificar.
+    content: `@here ⚖️ Deu empate no **${escapar(aw.name)}**! Bora desempatar: é só clicar em **⚖️ Votar no desempate** aqui embaixo.`,
+    allowed_mentions: { parse: ['everyone'] },
     embeds: [
       {
         color: OURO,
@@ -420,8 +423,11 @@ async function decidirEmpate(i, env, ctx, escolha, id) {
   // O aviso do encerramento continua; a pergunta dá lugar à resposta escolhida.
   const avisoFim = String(i.message?.content ?? '').split('\n\n⚖️')[0];
   if (escolha === 'des')
-    // A mensagem vira o aviso do desempate, com o botão Votar.
-    return abrirDesempate(env, aw, (dados) => atualizar({ content: `${avisoFim}\n\n⚖️ Vamos desempatar!`, ...dados }));
+    return abrirDesempate(env, aw, (dados) => {
+      // Editar uma mensagem não notifica ninguém: o aviso do desempate, com o @here, sai numa mensagem nova logo abaixo.
+      ctx.waitUntil(enviarEmOrdem(i.application_id, i.token, [dados]));
+      return atualizar({ content: `${avisoFim}\n\n⚖️ Vamos desempatar! O aviso está logo abaixo.`, components: [] });
+    });
 
   if (aw.status !== 'encerrado') return erro('Tem um desempate aberto: feche com `/awards encerrar`.');
   // Marca como postado antes de postar: um clique duplo não posta o resultado duas vezes.

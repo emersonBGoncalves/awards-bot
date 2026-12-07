@@ -208,13 +208,22 @@ test('desempate: revota só entre os empatados; o prêmio final nunca desempata'
   await votarTudo('bia', ['vitor', 'tioa', 'emerson']);
   const fechou = await encerrar();
 
-  // "Desempatar": a mensagem do encerrar vira o aviso do desempate, com o botão Votar.
+  // "Desempatar": a pergunta perde os botões e o aviso do desempate sai numa mensagem nova, com @here e o botão Votar
+  // (editar mensagem não notifica ninguém).
+  enviados = [];
   const r1 = await escolherNoEncerrar('fim:des:1', fechou.data.content);
   assert.equal(r1.type, 7);
-  assert.match(r1.data.content, /foi encerrada com \*\*2\*\* votos confirmados\.\n\n⚖️ Vamos desempatar!$/);
-  assert.deepEqual(r1.data.components[0].components.map((b) => b.custom_id), ['votar:1']);
-  assert.match(r1.data.embeds[0].description, /Deu empate em 3 perguntas/);
-  assert.match(r1.data.embeds[0].description, /<@emerson> x <@vitor>/);
+  assert.match(r1.data.content, /foi encerrada com \*\*2\*\* votos confirmados\.\n\n⚖️ Vamos desempatar! O aviso está logo abaixo\.$/);
+  assert.deepEqual(r1.data.components, []);
+  await esperarEnvios();
+  assert.equal(enviados.length, 1);
+  const avisoDesempate = enviados[0].corpo;
+  assert.match(enviados[0].url, /\/webhooks\/app\/tok/);
+  assert.match(avisoDesempate.content, /^@here ⚖️ Deu empate no \*\*Awards 2026\*\*! Bora desempatar/);
+  assert.deepEqual(avisoDesempate.allowed_mentions, { parse: ['everyone'] });
+  assert.deepEqual(avisoDesempate.components[0].components.map((b) => b.custom_id), ['votar:1']);
+  assert.match(avisoDesempate.embeds[0].description, /Deu empate em 3 perguntas/);
+  assert.match(avisoDesempate.embeds[0].description, /<@emerson> x <@vitor>/);
 
   // A tela do desempate só tem as perguntas empatadas e só os empatados, pelo nome.
   const tela = await clique('votar:1', 'caio');
@@ -233,7 +242,9 @@ test('desempate: revota só entre os empatados; o prêmio final nunca desempata'
   assert.match(fim1.data.content, /^🔒 O desempate foi encerrado com \*\*2\*\* votos confirmados/);
   assert.match(fim1.data.content, /Deu empate em \*\*1 pergunta\*\*/);
 
-  await cmd('desempate'); // o comando também abre o desempate
+  const pelo = await cmd('desempate'); // o comando também abre o desempate, com o @here
+  assert.match(pelo.data.content, /^@here ⚖️/);
+  assert.deepEqual(pelo.data.allowed_mentions, { parse: ['everyone'] });
   await votarTudo('duda', ['emerson']);
   // Agora Vitor, Tio A e Emerson têm 1 prêmio cada: o prêmio final empata, mas não pede desempate.
   const fim2 = await encerrar();

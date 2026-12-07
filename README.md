@@ -19,7 +19,7 @@ e no fim o bot posta o resultado.
 | `/awards abrir` | Abre a votação e posta no canal o aviso para @here e o botão **🗳️ Votar**. |
 | `/awards status` | Quantas pessoas confirmaram (sem dizer quem nem em quem). |
 | `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate) e posta o resultado final. Com empate, pergunta antes: **⚖️ Desempatar** (nova votação só entre os empatados) ou **📜 Postar o resultado assim mesmo**. O `canal:` opcional é onde o resultado sai (padrão: o canal do comando). |
-| `/awards desempate` | Abre o desempate pelo comando, igual ao botão **⚖️ Desempatar** (se a mensagem do encerrar se perder). |
+| `/awards desempate` | Abre o desempate pelo comando, igual ao botão **⚖️ Desempatar** (se a mensagem do encerrar se perder). O aviso do desempate também chama o @here. |
 | `/awards apagar` | Apaga o Awards atual (pede confirmação). |
 
 ### Para quem vota
