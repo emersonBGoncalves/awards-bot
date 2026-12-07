@@ -18,12 +18,12 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 | `/awards indicados` | Lista **geral** de quem pode ser votado: escolha pelo **@** e/ou escreva **nomes** (apelidos, quem não está no servidor). Até 25. |
 | `/awards indicados categoria:` | Lista **própria** de uma pergunta. Mandar igual à geral volta a usar a geral. |
 | `/awards ver` | Mostra perguntas, indicados e quantos votaram. |
-| `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal. |
+| `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal, com a lista de todos os indicados (sem repetir). |
 | `/awards status` | Quantas pessoas confirmaram (sem dizer quem nem em quem). |
-| `/awards encerrar` | Fecha a votação (ou a rodada de desempate) e avisa se houve empate. |
+| `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate) e avisa se houve empate. O `canal:` opcional vira o destino do aviso, da revelação e do resumo. |
 | `/awards desempate` | **Opcional:** nova rodada só com as perguntas empatadas e só os empatados. Se não usar, fica empatado mesmo. |
-| `/awards revelar` | Posta os resultados com os botões **Revelar próximo 🏆** e **Revelar tudo ⏩**. |
-| `/awards resumo` | Posta o resultado completo em texto, no formato clássico, para guardar. |
+| `/awards revelar canal:` | Posta os resultados com os botões **Revelar próximo 🏆** e **Revelar tudo ⏩** no canal de destino. |
+| `/awards resumo canal:` | Posta o resultado completo em texto, no formato clássico, para guardar. |
 | `/awards apagar` | Apaga o Awards atual (pede confirmação). |
 
 ### Para quem vota
@@ -61,13 +61,16 @@ Precisa de Node 22+ e de contas gratuitas no Discord Developer Portal e na Cloud
    npx wrangler d1 create awards-bot      # copie o database_id para o wrangler.toml
    npm run banco:criar                    # cria as tabelas
    npx wrangler secret put VOTER_SECRET   # cole um texto aleatório longo
+   npx wrangler secret put DISCORD_TOKEN  # token do bot (aba Bot > Reset Token)
    ```
    Ponha a *Public Key* em `DISCORD_PUBLIC_KEY` no `wrangler.toml` e publique com `npm run deploy`.
 3. **Ligar os dois:** no portal do Discord, em *General Information > Interactions Endpoint URL*, cole o endereço
    do Worker (`https://awards-bot.<sua-conta>.workers.dev`).
 4. **Registrar o comando:** copie `.env.example` para `.env`, preencha `DISCORD_APP_ID` e `DISCORD_TOKEN`
-   (aba *Bot > Reset Token*) e rode `npm run comandos`. O token fica só no seu PC.
-5. **Convidar para o servidor:** em *Installation*, use o link de instalação com o escopo `applications.commands`.
+   e rode `npm run comandos`. O `.env` não vai para o GitHub.
+5. **Convidar para o servidor:** use o link
+   `https://discord.com/oauth2/authorize?client_id=SEU_APP_ID&scope=bot+applications.commands&permissions=19456`
+   (ver canais, enviar mensagens e inserir links: é o que o bot precisa para postar no canal de destino).
 
 ## Desenvolvimento
 

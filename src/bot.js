@@ -1,6 +1,6 @@
 // Lógica do bot: recebe uma interação do Discord e devolve a resposta.
 import {
-  T, R, mensagem, atualizar, modal, rotulo, campoTexto, campoDoModal, linha, botao, enviarEmOrdem,
+  T, R, mensagem, atualizar, modal, rotulo, campoTexto, campoDoModal, linha, botao, enviarEmOrdem, enviarNoCanal,
 } from './discord.js';
 import * as db from './db.js';
 import {
@@ -105,7 +105,6 @@ async function comando(i, env, ctx) {
     case 'encerrar': {
       if (aw.status === 'rascunho') return erro('A votação nem foi aberta ainda.');
       if (aw.status === 'encerrado') return erro('A votação já está encerrada. Para revelar: `/awards revelar`.');
-      await db.mudarStatus(env.DB, aw.id, 'encerrado');
       const { confirmados } = await db.participacao(env.DB, aw.id, aw.round_no);
       const { empates } = await montarRevelacao(env.DB, aw);
       const qual = aw.round_no ? 'O desempate' : `A votação do **${escapar(aw.name)}**`;
@@ -115,18 +114,22 @@ async function comando(i, env, ctx) {
           `\n⚖️ Ainda ${empates.length === 1 ? 'há 1 empate' : `há ${empates.length} empates`}${empates[0].category_id === PREMIO_FINAL ? ' (no prêmio final)' : ''}. ` +
           'Para revotar só entre os empatados: `/awards desempate`. Ou deixa empatado mesmo e manda `/awards revelar`. 😄';
       else texto += ' Agora é só esperar a revelação! 🏆';
-      return mensagem({ content: texto });
+      const destino = opcoes.canal ?? aw.result_channel;
+      const { ok, resposta } = await publicar(i, env, ctx, destino, [{ content: texto }], '🔒 Votação encerrada. O aviso foi');
+      if (!ok) return resposta;
+      await db.mudarStatus(env.DB, aw.id, 'encerrado');
+      if (opcoes.canal) await db.definirCanalResultado(env.DB, aw.id, opcoes.canal);
+      return resposta;
     }
     case 'desempate':
       return abrirDesempate(env, aw);
     case 'revelar':
-      return iniciarRevelacao(env, aw);
+      return iniciarRevelacao(i, env, ctx, aw, opcoes.canal);
     case 'resumo': {
       if (aw.status !== 'encerrado') return erro('O resumo só sai depois que a votação for encerrada.');
       const { resumo } = await montarRevelacao(env.DB, aw);
-      const [primeira, ...resto] = resumo;
-      if (resto.length) ctx.waitUntil(enviarEmOrdem(i.application_id, i.token, resto.map((content) => ({ content }))));
-      return mensagem({ content: primeira });
+      const destino = opcoes.canal ?? aw.result_channel;
+      return (await publicar(i, env, ctx, destino, resumo.map((content) => ({ content })), '📜 O resumo foi')).resposta;
     }
     case 'apagar': {
       const { confirmados } = await db.participacao(env.DB, aw.id);
@@ -142,6 +145,34 @@ async function comando(i, env, ctx) {
     }
   }
   return erro('Comando desconhecido.');
+}
+
+/**
+ * Publica mensagens no canal de destino. No próprio canal do comando, responde normalmente;
+ * em outro canal, posta em nome do bot e responde só para quem usou o comando.
+ */
+async function publicar(i, env, ctx, destino, mensagens, oQue = '✅ A mensagem foi') {
+  const [primeira, ...resto] = mensagens;
+  if (!destino || destino === i.channel_id) {
+    if (resto.length) ctx.waitUntil(enviarEmOrdem(i.application_id, i.token, resto));
+    return { ok: true, resposta: mensagem(primeira) };
+  }
+  const r = await enviarNoCanal(env.DISCORD_TOKEN, destino, primeira);
+  if (!r.ok) return { ok: false, resposta: erro(problemaNoCanal(r.status, destino)) };
+  if (resto.length)
+    ctx.waitUntil(
+      (async () => {
+        for (const m of resto) await enviarNoCanal(env.DISCORD_TOKEN, destino, m);
+      })(),
+    );
+  return { ok: true, resposta: aviso(`${oQue} para <#${destino}>.`) };
+}
+
+function problemaNoCanal(status, canal) {
+  if (status === 0) return 'O bot está sem o token configurado, então só consegue responder no canal onde o comando foi usado.';
+  if (status === 403 || status === 404)
+    return `Não consigo escrever em <#${canal}>. Confira se o bot está no servidor e se pode ver o canal, enviar mensagens e inserir links lá.`;
+  return `O Discord recusou a mensagem em <#${canal}> (erro ${status}).`;
 }
 
 /** Autocompletar da opção "categoria" do /awards indicados. */
@@ -221,7 +252,11 @@ async function abrir(i, env, aw) {
   const listas = listasPorCategoria(cats, inds);
   const vazia = cats.find((c) => !listas.get(c.id).length);
   if (vazia) return erro(`A pergunta **${escapar(vazia.title)}** está sem indicados. Use \`/awards indicados\`.`);
-  const pessoas = new Set(inds.map(chavePessoa)).size;
+  // Todos os indicados de todas as perguntas, sem repetir a mesma pessoa.
+  const unicos = new Map();
+  for (const x of [...listas.values()].flat()) if (!unicos.has(chavePessoa(x))) unicos.set(chavePessoa(x), x);
+  const participantes = [...unicos.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const pessoas = participantes.length;
   await db.mudarStatus(env.DB, aw.id, 'aberto', i.channel_id ?? null);
   return mensagem({
     embeds: [
@@ -231,7 +266,8 @@ async function abrir(i, env, aw) {
         description:
           `São **${cats.length} perguntas** e **${pessoas} indicados**. Em cada pergunta você escolhe **1 pessoa**.\n\n` +
           '🔒 **O voto é secreto:** as telas de votação só aparecem para você, e o bot não guarda quem votou em quem.\n\n' +
-          'Clique em **Votar** para começar. Dá para mudar o voto até a votação fechar.',
+          'Clique em **Votar** para começar. Dá para mudar o voto até a votação fechar.' +
+          `\n\n**👥 Indicados (${pessoas})**\n${participantes.map(exibir).join(' · ')}`,
       },
     ],
     components: [linha(botao('🗳️ Votar', `votar:${aw.id}`, 1))],
@@ -435,18 +471,23 @@ async function abrirDesempate(env, aw) {
   });
 }
 
-async function iniciarRevelacao(env, aw) {
+async function iniciarRevelacao(i, env, ctx, aw, canalEscolhido) {
   if (aw.status === 'rascunho') return erro('A votação nem foi aberta ainda.');
-  if (aw.status === 'aberto') {
-    await db.mudarStatus(env.DB, aw.id, 'encerrado'); // revelar já fecha a votação
-    aw.status = 'encerrado';
-  }
   const [{ passos, nCategorias }, { confirmados }] = await Promise.all([montarRevelacao(env.DB, aw), db.participacao(env.DB, aw.id, 0)]);
   if (aw.reveal_pos >= passos.length) return erro('Todos os prêmios já foram revelados. Para o texto completo: `/awards resumo`.');
-  return mensagem({
-    embeds: [embedAbertura(aw, confirmados, nCategorias, Math.min(aw.reveal_pos, nCategorias))],
-    components: [botoesRevelar(aw.id)],
-  });
+  const destino = canalEscolhido ?? aw.result_channel;
+  const { ok, resposta } = await publicar(
+    i,
+    env,
+    ctx,
+    destino,
+    [{ embeds: [embedAbertura(aw, confirmados, nCategorias, Math.min(aw.reveal_pos, nCategorias))], components: [botoesRevelar(aw.id)] }],
+    '🏆 A revelação começou: os botões estão',
+  );
+  if (!ok) return resposta;
+  if (aw.status === 'aberto') await db.mudarStatus(env.DB, aw.id, 'encerrado'); // revelar já fecha a votação
+  if (canalEscolhido) await db.definirCanalResultado(env.DB, aw.id, canalEscolhido);
+  return resposta;
 }
 
 async function revelar(i, env, ctx, modo, id) {

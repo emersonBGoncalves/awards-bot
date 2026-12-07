@@ -8,6 +8,7 @@ CREATE TABLE awards (
   status      TEXT    NOT NULL DEFAULT 'rascunho',
   round_no    INTEGER NOT NULL DEFAULT 0,
   channel_id  TEXT,
+  result_channel TEXT, -- canal onde saem o encerramento, a revelação e o resumo (escolhido no /awards encerrar)
   created_by  TEXT    NOT NULL,
   created_at  INTEGER NOT NULL,
   reveal_pos  INTEGER NOT NULL DEFAULT 0

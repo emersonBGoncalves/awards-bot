@@ -275,6 +275,49 @@ test('revelar tudo de uma vez agrupa os cartões e manda o resumo', async () => 
   assert.match(tarde.data.content, /revelação já começou/);
 });
 
+test('abrir lista todos os indicados de todas as perguntas, sem repetir', async () => {
+  await cmd('criar', [{ name: 'nome', value: 'Awards 2026' }]);
+  await perguntas('Mais animado\nMais AFK');
+  await indicados('g', 'Tio A', { 111: 'Matheus' });
+  await indicados(await idCategoria('Mais AFK'), 'Daniel\ntio a', { 111: 'Matheus' });
+  const r = await cmd('abrir');
+  assert.match(r.data.embeds[0].description, /\*\*👥 Indicados \(3\)\*\*\nDaniel · <@111> · Tio A$/);
+  assert.match(r.data.embeds[0].description, /\*\*3 indicados\*\*/);
+});
+
+test('encerrar com canal de destino: aviso, revelação e resumo saem lá', async () => {
+  env.DISCORD_TOKEN = 'token-falso';
+  await prepararAwards();
+  await votarTudo('ana', ['Emerson', 'Vitor', 'Daniel']);
+
+  // Sem permissão no canal: avisa e NÃO fecha a votação.
+  globalThis.fetch = async () => new Response('{"message":"Missing Access"}', { status: 403 });
+  const negado = await cmd('encerrar', [{ name: 'canal', value: 'c-resultados' }]);
+  assert.match(negado.data.content, /Não consigo escrever em <#c-resultados>/);
+  assert.equal((await env.DB.prepare('SELECT status FROM awards').first()).status, 'aberto');
+
+  const noCanal = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const corpo = JSON.parse(init.body);
+    if (String(url).includes('/channels/c-resultados/messages')) noCanal.push(corpo);
+    else enviados.push({ url: String(url), corpo });
+    return new Response('{}', { status: 200 });
+  };
+  const fechou = await cmd('encerrar', [{ name: 'canal', value: 'c-resultados' }]);
+  assert.equal(fechou.data.flags, 64);
+  assert.match(fechou.data.content, /aviso foi para <#c-resultados>/);
+  assert.match(noCanal[0].content, /encerrado com \*\*1\*\* voto confirmado/);
+
+  const rev = await cmd('revelar');
+  assert.match(rev.data.content, /botões estão para <#c-resultados>/);
+  assert.equal(noCanal[1].components[0].components[0].custom_id, 'rev:prox:1');
+
+  const res = await cmd('resumo');
+  assert.match(res.data.content, /resumo foi para <#c-resultados>/);
+  await esperarEnvios();
+  assert.match(noCanal[2].content, /resultado completo/);
+});
+
 test('votar depois de encerrar é recusado', async () => {
   await prepararAwards();
   await cmd('encerrar');

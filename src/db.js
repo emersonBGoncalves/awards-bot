@@ -126,6 +126,9 @@ export async function participacao(DB, id, rodada = 0) {
 export const mudarStatus = (DB, id, status, canal = null) =>
   DB.prepare('UPDATE awards SET status = ?, channel_id = COALESCE(?, channel_id) WHERE id = ?').bind(status, canal, id).run();
 
+export const definirCanalResultado = (DB, id, canal) =>
+  DB.prepare('UPDATE awards SET result_channel = ? WHERE id = ?').bind(canal, id).run();
+
 /** Avança a revelação só se ninguém avançou antes (evita prêmio repetido em clique duplo). */
 export async function avancarRevelacao(DB, id, de, para) {
   const r = await DB.prepare('UPDATE awards SET reveal_pos = ? WHERE id = ? AND reveal_pos = ?').bind(para, id, de).run();

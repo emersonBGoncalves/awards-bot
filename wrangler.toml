@@ -6,9 +6,9 @@ compatibility_date = "2025-09-01"
 # Chave PÚBLICA do app no Discord (Developer Portal > General Information). Não é segredo.
 DISCORD_PUBLIC_KEY = ""
 
-# Segredo (não fica aqui; configure com "npx wrangler secret put VOTER_SECRET"):
+# Segredos (não ficam aqui; configure com "npx wrangler secret put NOME"):
 #   VOTER_SECRET   texto aleatório usado para embaralhar o ID de quem vota
-# O token do bot NÃO vai para o Worker: ele só é usado uma vez, no PC, para registrar o comando.
+#   DISCORD_TOKEN  token do bot, para postar no canal de destino escolhido no /awards encerrar
 
 [[d1_databases]]
 binding = "DB"

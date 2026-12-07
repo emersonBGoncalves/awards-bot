@@ -103,6 +103,30 @@ export async function followup(appId, token, data) {
   return false;
 }
 
+/**
+ * Posta uma mensagem num canal qualquer do servidor, em nome do bot (precisa do token do bot).
+ * Devolve { ok, status } para dar um aviso claro quando faltar permissão.
+ */
+export async function enviarNoCanal(tokenBot, canalId, data) {
+  if (!tokenBot) return { ok: false, status: 0 };
+  for (let tentativa = 0; tentativa < 5; tentativa++) {
+    const r = await fetch(`${API}/channels/${canalId}/messages`, {
+      method: 'POST',
+      headers: { authorization: `Bot ${tokenBot}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ allowed_mentions: SEM_MENCOES, ...data }),
+    });
+    if (r.ok) return { ok: true, status: r.status };
+    if (r.status === 429) {
+      const info = await r.json().catch(() => ({}));
+      await espera(Math.ceil((info.retry_after ?? 1) * 1000) + 100);
+      continue;
+    }
+    console.error('envio ao canal falhou', r.status, await r.text().catch(() => ''));
+    return { ok: false, status: r.status };
+  }
+  return { ok: false, status: 429 };
+}
+
 export async function enviarEmOrdem(appId, token, mensagens) {
   for (const m of mensagens) await followup(appId, token, m);
 }
