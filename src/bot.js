@@ -2,7 +2,7 @@
 import { T, R, mensagem, atualizar, modal, rotulo, campoTexto, campoDoModal, linha, botao, enviarEmOrdem, enviarNoCanal } from './discord.js';
 import * as db from './db.js';
 import {
-  OURO, PREMIO_FINAL, escapar, corta, apurar, melhorAmigo, empatesPendentes,
+  OURO, escapar, corta, apurar, melhorAmigo, empatesPendentes,
   embedAbertura, passosRevelacao, resumoMensagens, agruparEmbeds,
 } from './resultados.js';
 import { paginaVoto, paginaRevisao, paginaConfirmado, primeiraSemVoto } from './votacao.js';
@@ -111,14 +111,24 @@ async function comando(i, env, ctx) {
       ]);
       const qual = aw.round_no ? 'O desempate' : `A votação do **${escapar(aw.name)}**`;
       let texto = `🔒 ${qual} foi encerrado com **${confirmados}** ${confirmados === 1 ? 'voto confirmado' : 'votos confirmados'}.`;
-      if (empates.length)
-        texto +=
-          `\n⚖️ Ainda ${empates.length === 1 ? 'há 1 empate' : `há ${empates.length} empates`}${empates[0].category_id === PREMIO_FINAL ? ' (no prêmio final)' : ''}. ` +
-          'Para revotar só entre os empatados, use `/awards desempate` antes de revelar. Ou deixa empatado mesmo. 😄';
-      else texto += ' Agora é só esperar a revelação! 🏆';
+      const destino = opcoes.canal ?? aw.result_channel;
+      if (empates.length) {
+        // Com empate, quem organiza escolhe: nova votação só entre os empatados ou revelar assim mesmo.
+        // A pergunta fica aqui no canal do comando; a revelação vai para o canal de destino.
+        await db.mudarStatus(env.DB, aw.id, 'encerrado');
+        if (opcoes.canal) await db.definirCanalResultado(env.DB, aw.id, opcoes.canal);
+        const onde =
+          empates.length === 1 ? 'em **1 pergunta**' : `em **${empates.length} perguntas**`;
+        return mensagem({
+          content:
+            `${texto}\n\n⚖️ Deu empate ${onde}. Desempatar antes, com uma nova votação só entre os empatados, ou revelar assim mesmo?\n` +
+            '*Só quem organiza pode escolher.*',
+          components: [linha(botao('⚖️ Desempatar', `fim:des:${aw.id}`, 1), botao('🏆 Revelar assim mesmo', `fim:rev:${aw.id}`, 2))],
+        });
+      }
+      texto += ' Agora é só esperar a revelação! 🏆';
       // Os botões da revelação já saem junto com o aviso.
       const abertura = { embeds: [embedAbertura(aw, eleitores, nCategorias, 0)], components: [botoesRevelar(aw.id)] };
-      const destino = opcoes.canal ?? aw.result_channel;
       const { ok, resposta } = await publicar(i, env, ctx, destino, [{ content: texto }, abertura], '🔒 Votação encerrada. O aviso e os botões da revelação foram');
       if (!ok) return resposta;
       await db.mudarStatus(env.DB, aw.id, 'encerrado');
@@ -261,6 +271,7 @@ async function componente(i, env, ctx) {
   const partes = i.data.custom_id.split(':');
   const acao = partes[0];
   if (acao === 'rev') return revelar(i, env, ctx, partes[1], Number(partes[2]));
+  if (acao === 'fim') return decidirEmpate(i, env, partes[1], Number(partes[2]));
   if (acao === 'apagar') {
     const aw = await db.awardPorId(env.DB, Number(partes[1]));
     if (!aw || aw.guild_id !== i.guild_id) return atualizar({ content: 'Esse Awards já não existe.', components: [] });
@@ -304,7 +315,7 @@ async function votar(i, env, acao, partes) {
     const itens = desempates.filter((r) => r.round_no === rodada);
     cats = itens.map((it) => ({
       id: it.category_id,
-      title: it.category_id === PREMIO_FINAL ? aw.final_title : (todasCats.find((c) => c.id === it.category_id)?.title ?? '?'),
+      title: todasCats.find((c) => c.id === it.category_id)?.title ?? '?',
     }));
     opcoes = new Map(itens.map((it) => [it.category_id, it.options.map((id) => ({ id, nome: nomes.get(id) ?? 'alguém' }))]));
     tituloTela = { ...aw, name: `⚖️ Desempate · ${aw.name}` };
@@ -360,16 +371,17 @@ async function montarRevelacao(DB, aw) {
     db.rodadas(DB, aw.id),
   ]);
   const apuracao = apurar(cats, nomes, contagens, rodadas);
-  const melhor = melhorAmigo(apuracao, { nomes, contagens, rodadas });
+  const melhor = melhorAmigo(apuracao);
   return {
     passos: passosRevelacao(aw, apuracao, melhor),
     resumo: resumoMensagens(aw, apuracao, melhor),
-    empates: empatesPendentes(apuracao, melhor),
+    empates: empatesPendentes(apuracao),
     nCategorias: cats.length,
   };
 }
 
-async function abrirDesempate(env, aw) {
+/** Abre a rodada de desempate; responder = mensagem (comando) ou atualizar (botão do encerrar). */
+async function abrirDesempate(env, aw, responder = mensagem) {
   if (aw.status === 'rascunho') return erro('A votação nem foi aberta ainda.');
   if (aw.status === 'aberto')
     return erro(aw.round_no ? 'Já tem um desempate aberto. Feche com `/awards encerrar`.' : 'Primeiro feche a votação com `/awards encerrar`.');
@@ -384,10 +396,10 @@ async function abrirDesempate(env, aw) {
     rodada,
     empates.map((e) => ({ category_id: e.category_id, options: e.empatados.map((x) => x.id) })),
   );
-    const lista = empates
-    .map((e) => `**${escapar(e.titulo ?? aw.final_title)}**\n↳ ${e.empatados.map((x) => `<@${x.id}>`).join(' x ')}`)
+  const lista = empates
+    .map((e) => `**${escapar(e.titulo)}**\n↳ ${e.empatados.map((x) => `<@${x.id}>`).join(' x ')}`)
     .join('\n');
-  return mensagem({
+  return responder({
     embeds: [
       {
         color: OURO,
@@ -401,6 +413,28 @@ async function abrirDesempate(env, aw) {
     ],
     components: [linha(botao('⚖️ Votar no desempate', `votar:${aw.id}`, 1))],
   });
+}
+
+/** Botões da pergunta do encerrar quando há empate: desempatar ou revelar assim mesmo. */
+async function decidirEmpate(i, env, escolha, id) {
+  const aw = await db.awardPorId(env.DB, id);
+  if (!aw || aw.guild_id !== i.guild_id) return atualizar({ components: [] });
+  if (!organizador(i, aw)) return erro('Só quem organiza pode escolher. 😅');
+  // O aviso do encerramento continua; a pergunta dá lugar à resposta escolhida.
+  const avisoFim = String(i.message?.content ?? '').split('\n\n⚖️')[0];
+  if (escolha === 'des')
+    // A mensagem vira o aviso do desempate, com o botão Votar.
+    return abrirDesempate(env, aw, (dados) => atualizar({ content: `${avisoFim}\n\n⚖️ Vamos desempatar!`, ...dados }));
+
+  if (aw.status !== 'encerrado') return erro('Tem um desempate aberto: feche com `/awards encerrar`.');
+  const [{ nCategorias }, { confirmados }] = await Promise.all([montarRevelacao(env.DB, aw), db.participacao(env.DB, aw.id, 0)]);
+  const abertura = { embeds: [embedAbertura(aw, confirmados, nCategorias, aw.reveal_pos)], components: [botoesRevelar(aw.id)] };
+  const destino = aw.result_channel;
+  const empatado = `${avisoFim}\n\n⚖️ Vai ficar empatado mesmo! 😄`;
+  if (!destino || destino === i.channel_id) return atualizar({ content: empatado, ...abertura }); // a mensagem vira o cartão da revelação
+  const r = await enviarNoCanal(env.DISCORD_TOKEN, destino, abertura);
+  if (!r.ok) return erro(problemaNoCanal(r.status, destino));
+  return atualizar({ content: `${empatado} A revelação está em <#${destino}>.`, components: [] });
 }
 
 async function revelar(i, env, ctx, modo, id) {

@@ -4,7 +4,6 @@ export const OURO = 0xf1c40f;
 const ROXO = 0x9b59b6;
 const ESCURO = 0x2b2d31;
 const MEDALHAS = ['🥇', '🥈', '🥉'];
-export const PREMIO_FINAL = 0; // category_id usado para o prêmio final nas rodadas de desempate
 
 /** Escapa os caracteres de formatação do Discord para nomes e títulos aparecerem como foram escritos. */
 export const escapar = (t) => String(t).replace(/([\\*_~`|])/g, '\\$1');
@@ -64,9 +63,9 @@ export function apurar(cats, nomes, contagens, rodadas = []) {
 
 /**
  * O prêmio final vai para quem ganhou mais perguntas; empate numa pergunta conta para todos os empatados.
- * Se o prêmio final empatar, vale o desempate dele (category_id 0), quando houver.
+ * Ele não tem voto próprio, então nunca vai para desempate: se empatar, fica empatado.
  */
-export function melhorAmigo(apuracao, { nomes = new Map(), contagens = [], rodadas = [] } = {}) {
+export function melhorAmigo(apuracao) {
   const placar = new Map();
   for (const p of apuracao)
     for (const v of p.vencedores) {
@@ -76,28 +75,17 @@ export function melhorAmigo(apuracao, { nomes = new Map(), contagens = [], rodad
     }
   const ranking = [...placar.values()].sort((a, b) => b.premios - a.premios || ordemNome(a, b));
   const premios = ranking[0]?.premios ?? 0;
-  const resultado = { ranking, premios, vencedores: premios ? ranking.filter((r) => r.premios === premios) : [] };
-
-  for (const rodada of rodadas.filter((r) => r.category_id === PREMIO_FINAL)) {
-    const votos = placarDesempate(rodada, contagens, nomes);
-    const topo = votos[0]?.votos ?? 0;
-    if (!topo) continue;
-    const ganharam = new Set(votos.filter((v) => v.votos === topo).map((v) => v.id));
-    resultado.desempate = { rodada: rodada.round_no, placar: votos };
-    resultado.vencedores = ranking.filter((r) => ganharam.has(r.id));
-  }
-  return resultado;
+  return { ranking, premios, vencedores: premios ? ranking.filter((r) => r.premios === premios) : [] };
 }
 
-/** Perguntas (ou o prêmio final) que ainda estão empatadas e podem ir para uma nova rodada. */
-export function empatesPendentes(apuracao, melhor) {
-  const itens = apuracao
+/**
+ * Perguntas que ainda estão empatadas e podem ir para uma nova rodada.
+ * O prêmio final nunca vai para desempate: ele não tem voto, sai da contagem dos prêmios (empatou, fica empatado).
+ */
+export function empatesPendentes(apuracao) {
+  return apuracao
     .filter((p) => p.vencedores.length > 1)
     .map((p) => ({ category_id: p.categoria, titulo: p.titulo, empatados: p.vencedores }));
-  // O prêmio final só desempata depois que as perguntas pararem de empatar, porque elas mudam a contagem.
-  if (!itens.length && melhor.vencedores.length > 1)
-    itens.push({ category_id: PREMIO_FINAL, titulo: null, empatados: melhor.vencedores });
-  return itens;
 }
 
 const placarTexto = (placar, nome = (p) => escapar(p.nome)) => placar.map((p) => `${nome(p)} ${p.votos}`).join(' x ');
@@ -117,7 +105,6 @@ function linhaClassica(titulo, r, valor, um, varios) {
 
 export function linhasClassicas(aw, apuracao, melhor) {
   return [
-    'Resultados',
     ...apuracao.map((p) => linhaClassica(p.titulo, p, p.votos, 'voto', 'votos')),
     'E...',
     linhaClassica(aw.final_title, melhor, melhor.premios, 'prêmio', 'prêmios'),

@@ -18,8 +18,8 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 | `/awards ver` | Mostra as perguntas e quantos votaram. |
 | `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal. |
 | `/awards status` | Quantas pessoas confirmaram (sem dizer quem nem em quem). |
-| `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate), avisa se houve empate e já posta o cartão com os botões **Revelar próximo 🏆** e **Revelar tudo ⏩**. O `canal:` opcional é o destino do aviso e da revelação. |
-| `/awards desempate` | **Opcional:** nova rodada só com as perguntas empatadas e só os empatados. Se não usar, fica empatado mesmo. |
+| `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate). Sem empate, já posta o cartão com os botões **Revelar próximo 🏆** e **Revelar tudo ⏩**. Com empate, pergunta: **⚖️ Desempatar** (nova votação só entre os empatados) ou **🏆 Revelar assim mesmo**. O `canal:` opcional é o destino do aviso e da revelação. |
+| `/awards desempate` | Abre o desempate pelo comando, igual ao botão **⚖️ Desempatar** (se a mensagem do encerrar se perder). |
 | `/awards apagar` | Apaga o Awards atual (pede confirmação). |
 
 ### Para quem vota
@@ -39,6 +39,7 @@ No fim sai sozinho o resultado completo em texto, no formato de sempre:
 > O prêmio de ***'"Amigo" mais otaku do ano'*** foi para: 🏆 ***Vitor / Tio A*** - Empate - **3 / 3** votos
 
 O prêmio final vai para quem ganhou mais perguntas (empate numa pergunta conta para todos os empatados).
+Ele não tem voto, então nunca vai para desempate: se empatar, fica empatado.
 No resultado aparece o apelido da pessoa no servidor e a menção dela.
 
 ### Sobre o sigilo

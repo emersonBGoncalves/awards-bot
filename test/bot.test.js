@@ -177,14 +177,27 @@ test('votação completa: secreta, só conta quem confirmou, e revela no formato
   assert.match(mudou.data.embeds[0].description, /já estão confirmados/);
   await clique('v:1:0', 'caio', ['vitor']);
 
+  // Com empate, o encerrar pergunta: desempatar ou revelar assim mesmo. Ainda não sai a revelação.
   const fechou = await encerrar();
-  assert.match(fechou.data.content, /há 2 empates/);
-  assert.match(fechou.data.content, /deixa empatado mesmo/);
+  assert.match(fechou.data.content, /Deu empate em \*\*2 perguntas\*\*/);
+  assert.doesNotMatch(fechou.data.content, /Vitor|Tio A/, 'a pergunta não entrega quem empatou');
+  assert.deepEqual(fechou.data.components[0].components.map((b) => b.custom_id), ['fim:des:1', 'fim:rev:1']);
+  assert.equal(enviados.length, 0);
+  const curioso = await clique('fim:rev:1', 'ana');
+  assert.match(curioso.data.content, /Só quem organiza/);
 
-  // O encerrar já manda o cartão com os botões da revelação; quem não organiza não revela.
-  const intro = enviados[0].corpo;
-  assert.match(intro.embeds[0].description, /4 pessoas votaram/);
-  assert.equal(intro.components[0].components[0].custom_id, 'rev:prox:1');
+  // "Revelar assim mesmo": a própria mensagem vira o cartão com os botões da revelação.
+  const intro = await tratar(
+    { ...base('admin', ADMIN), type: 3, message: { content: fechou.data.content }, data: { custom_id: 'fim:rev:1' } },
+    env,
+    ctx,
+  );
+  assert.equal(intro.type, 7);
+  assert.match(intro.data.content, /^🔒 A votação[\s\S]*Vai ficar empatado mesmo/);
+  assert.doesNotMatch(intro.data.content, /Desempatar antes/);
+  assert.match(intro.data.embeds[0].description, /4 pessoas votaram/);
+  assert.equal(intro.data.components[0].components[0].custom_id, 'rev:prox:1');
+  // Quem não organiza não revela.
   const negado = await clique('rev:prox:1', 'ana');
   assert.equal(negado.data.flags, 64);
 
@@ -203,7 +216,6 @@ test('votação completa: secreta, só conta quem confirmou, e revela no formato
     [
       '📜 **Awards 2026: resultado completo**',
       '',
-      'Resultados',
       `O prêmio de ***'"Amigo" mais animado do ano'*** foi para: 🏆 ***<@emerson>*** com **3** votos`,
       `O prêmio de ***'"Amigo" mais otaku do ano'*** foi para: 🏆 ***<@tioa> / <@vitor>*** - Empate - **2 / 2** votos`,
       `O prêmio de ***'"Amigo" AFK do ano'*** foi para: 🏆 ***<@daniel> / <@emerson>*** - Empate - **2 / 2** votos`,
@@ -222,7 +234,10 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
   await votarTudo('bia', ['vitor', 'tioa', 'emerson']);
   await encerrar();
 
-  const r1 = await cmd('desempate');
+  // "Desempatar": a mensagem do encerrar vira o aviso do desempate, com o botão Votar.
+  const r1 = await clique('fim:des:1', 'admin', undefined, ADMIN);
+  assert.equal(r1.type, 7);
+  assert.deepEqual(r1.data.components[0].components.map((b) => b.custom_id), ['votar:1']);
   assert.match(r1.data.embeds[0].description, /Deu empate em 3 perguntas/);
   assert.match(r1.data.embeds[0].description, /<@emerson> x <@vitor>/);
 
@@ -240,31 +255,24 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
   assert.match(st.data.content, /desempate 1/);
   const fim1 = await encerrar();
   // Animado: Vitor; otaku: Tio A; AFK: empatou de novo (Daniel 1 x Emerson 1).
-  assert.match(fim1.data.content, /há 1 empate/);
+  assert.match(fim1.data.content, /Deu empate em \*\*1 pergunta\*\*/);
 
-  await cmd('desempate');
+  await cmd('desempate'); // o comando também abre o desempate
   await votarTudo('duda', ['emerson']);
   const fim2 = await encerrar();
-  // Agora Vitor, Tio A e Emerson têm 1 prêmio cada: o prêmio final empatou.
-  assert.match(fim2.data.content, /no prêmio final/);
-
-  await cmd('desempate');
-  const telaFinal = await clique('votar:1', 'eva');
-  assert.equal(telaFinal.data.embeds[0].title, 'Melhor "amigo" do ano');
-  await votarTudo('eva', ['tioa']);
-  const fim3 = await encerrar();
-  assert.match(fim3.data.content, /esperar a revelação/);
+  // Agora Vitor, Tio A e Emerson têm 1 prêmio cada: o prêmio final empata, mas ele não tem voto e não pede desempate.
+  assert.match(fim2.data.content, /esperar a revelação/);
+  assert.equal(fim2.data.components, undefined);
   const semEmpate = await cmd('desempate');
   assert.match(semEmpate.data.content, /Não há nenhum empate/);
 
-  await encerrar();
   const { cartoes, resumo } = await revelarTudoUmPorUm();
   assert.match(cartoes[0].embeds[0].description, /# 🏆 Vitor\n<@vitor> · \*\*1 voto\*\*\n⚖️ Desempate: Vitor 2 x Emerson 0/);
   // AFK empatou na 1ª rodada de desempate e foi decidido na 2ª.
   assert.match(cartoes[2].embeds[0].description, /# 🏆 Emerson\n<@emerson> · \*\*1 voto\*\*\n⚖️ Desempate: Emerson 1 x Daniel 0/);
-  assert.match(cartoes[4].embeds[0].description, /# 👑 Tio A[\s\S]*⚖️ Desempate: Tio A 1 x/);
+  assert.doesNotMatch(cartoes[4].embeds[0].description, /Desempate/);
   assert.match(resumo, /🏆 \*\*\*<@vitor>\*\*\* com \*\*1\*\* voto - Desempate - \*\*2 x 0\*\*/);
-  assert.match(resumo, /'Melhor "amigo" do ano'\*\*\* foi para: 🏆 \*\*\*<@tioa>\*\*\* com \*\*1\*\* prêmio - Desempate/);
+  assert.match(resumo, /'Melhor "amigo" do ano'\*\*\* foi para: 🏆 \*\*\*<@emerson> \/ <@tioa> \/ <@vitor>\*\*\* - Empate - \*\*1 \/ 1 \/ 1\*\* prêmio$/m);
 });
 
 test('revelar tudo de uma vez agrupa os cartões e manda o resumo', async () => {
