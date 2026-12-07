@@ -16,12 +16,32 @@ export function primeiraSemVoto(cats, votos) {
   return k === -1 ? cats.length : k;
 }
 
-export function paginaVoto(aw, cats, listas, porId, votos, idx) {
+/**
+ * Uma pergunta. Na votação normal, o menu é o seletor de pessoas do próprio Discord (pelo @);
+ * no desempate (opcoes = [{ id, nome }]), só os empatados.
+ */
+export function paginaVoto(aw, cats, votos, idx, opcoesDesempate) {
   const cat = cats[idx];
   const atual = votos.get(cat.id);
-  const nomeAtual = porId.get(atual)?.name;
-  const opcoes = listas.get(cat.id) ?? [];
   const respondidas = cats.filter((c) => votos.has(c.id)).length;
+  const opcoes = opcoesDesempate?.get(cat.id);
+  const menu = opcoes
+    ? {
+        type: 3,
+        custom_id: `v:${aw.id}:${idx}`,
+        placeholder: 'Escolha 1 dos empatados',
+        min_values: 1,
+        max_values: 1,
+        options: opcoes.map((p) => ({ label: corta(p.nome, 100), value: p.id, default: p.id === atual })),
+      }
+    : {
+        type: 5,
+        custom_id: `v:${aw.id}:${idx}`,
+        placeholder: 'Escolha 1 pessoa (digite o nome para buscar)',
+        min_values: 1,
+        max_values: 1,
+        ...(atual ? { default_values: [{ id: atual, type: 'user' }] } : {}),
+      };
   return {
     embeds: [
       {
@@ -29,20 +49,12 @@ export function paginaVoto(aw, cats, listas, porId, votos, idx) {
         author: { name: `${corta(aw.name, 200)} · pergunta ${idx + 1} de ${cats.length}` },
         title: corta(cat.title, 256),
         description:
-          (nomeAtual ? `Seu voto: **${escapar(nomeAtual)}**` : 'Escolha **1** pessoa no menu abaixo.') +
-          `\n\n${barra(respondidas, cats.length)}`,
+          (atual ? `Seu voto: <@${atual}>` : 'Escolha **1** pessoa do servidor no menu abaixo.') + `\n\n${barra(respondidas, cats.length)}`,
         footer: RODAPE,
       },
     ],
     components: [
-      linha({
-        type: 3,
-        custom_id: `v:${aw.id}:${idx}`,
-        placeholder: 'Escolha 1 pessoa',
-        min_values: 1,
-        max_values: 1,
-        options: opcoes.map((x) => ({ label: corta(x.name, 100), value: String(x.id), default: x.id === atual })),
-      }),
+      linha(menu),
       linha(
         botao('◀ Anterior', `n:${aw.id}:${idx - 1}`, 2, idx === 0),
         botao('Pular ▶', `n:${aw.id}:${idx + 1}`, 2, idx === cats.length - 1),
@@ -52,11 +64,10 @@ export function paginaVoto(aw, cats, listas, porId, votos, idx) {
   };
 }
 
-export function paginaRevisao(aw, cats, porId, votos, confirmado) {
-  const nome = (id) => porId.get(id)?.name;
+export function paginaRevisao(aw, cats, votos, confirmado) {
   const linhas = cats.map((c, k) => {
-    const n = nome(votos.get(c.id));
-    return `**${k + 1}.** ${escapar(c.title)}\n↳ ${n ? `**${escapar(n)}**` : '*em branco*'}`;
+    const alvo = votos.get(c.id);
+    return `**${k + 1}.** ${escapar(c.title)}\n↳ ${alvo ? `<@${alvo}>` : '*em branco*'}`;
   });
   const brancos = cats.length - cats.filter((c) => votos.has(c.id)).length;
   let aviso = confirmado

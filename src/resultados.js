@@ -20,68 +20,28 @@ export function juntarNomes(nomes) {
 /** Posição de cada item (1, 2, 2, 4...) num ranking já ordenado pelo campo dado. */
 const posicoes = (ranking, campo) => ranking.map((r) => 1 + ranking.filter((o) => o[campo] > r[campo]).length);
 
-/** A mesma pessoa pode aparecer em listas diferentes: pelo @ ela é a mesma conta; escrita à mão, o mesmo nome. */
-export const chavePessoa = (x) => (x.user_id ? `u:${x.user_id}` : `n:${x.name.trim().toLocaleLowerCase('pt-BR')}`);
+/** Nome para o resumo em texto: a menção (@) da pessoa. */
+const nomeResumo = (x) => `<@${x.id}>`;
+const mencoes = (lista) => lista.map((x) => `<@${x.id}>`).join(' ');
 
-/** Nome para o resumo em texto: a menção (@) de quem foi escolhido pelo @, ou o nome escrito. */
-const nomeResumo = (x) => (x.user_id ? `<@${x.user_id}>` : escapar(x.nome));
-const mencoes = (lista) =>
-  lista
-    .filter((x) => x.user_id)
-    .map((x) => `<@${x.user_id}>`)
-    .join(' ');
-
-const normal = (t) => t.trim().toLocaleLowerCase('pt-BR');
-
-/**
- * Nome escrito à mão igual ao apelido de alguém escolhido pelo @ no mesmo Awards é a mesma pessoa:
- * a linha ganha o user_id dela (para votar, somar prêmios e aparecer como menção).
- */
-export function vincularPorNome(inds) {
-  const porNome = new Map();
-  for (const x of inds) if (x.user_id) porNome.set(normal(x.name), x.user_id);
-  return inds.map((x) => (x.user_id ? x : { ...x, user_id: porNome.get(normal(x.name)) ?? null }));
-}
-
-/** Quem pode votar: as contas (@) de todos os indicados que aparecem em alguma pergunta. */
-export function podemVotar(listas) {
-  return new Set([...listas.values()].flat().map((x) => x.user_id).filter(Boolean));
-}
-
-/** Indicados sem @ (não dá para saber quem são no Discord, então não votam), sem repetir. */
-export function semArroba(listas) {
-  return [...new Map([...listas.values()].flat().filter((x) => !x.user_id).map((x) => [normal(x.name), x.name])).values()];
-}
-
-/** Lista de indicados de cada pergunta: a lista própria, se tiver, senão a lista geral. */
-export function listasPorCategoria(cats, inds) {
-  const gerais = inds.filter((x) => x.category_id == null);
-  return new Map(
-    cats.map((c) => {
-      const proprios = inds.filter((x) => x.category_id === c.id);
-      return [c.id, proprios.length ? proprios : gerais];
-    }),
-  );
-}
-
-const pessoa = (x, votos) => ({ id: x.id, chave: chavePessoa(x), nome: x.name, user_id: x.user_id ?? null, votos });
+/** Uma pessoa votada: ID do Discord e o apelido dela guardado no voto. */
+const pessoa = (id, nomes, votos) => ({ id, nome: nomes.get(id) ?? 'alguém', votos });
 const porVotos = (a, b) => b.votos - a.votos || ordemNome(a, b);
 const doRound = (contagens, rodada, categoria) =>
   contagens.filter((r) => Number(r.round_no ?? 0) === rodada && r.category_id === categoria);
 
 /** Placar de uma rodada de desempate, com todos os empatados (até quem ficou com 0). */
-function placarDesempate(rodada, contagens, porId) {
+function placarDesempate(rodada, contagens, nomes) {
   const votos = doRound(contagens, rodada.round_no, rodada.category_id);
   return rodada.options
-    .filter((id) => porId.has(id))
-    .map((id) => pessoa(porId.get(id), votos.filter((r) => r.nominee_id === id).reduce((s, r) => s + Number(r.n), 0)))
+    .map((id) => pessoa(id, nomes, votos.filter((r) => r.target === id).reduce((s, r) => s + Number(r.n), 0)))
     .sort(porVotos);
 }
 
 /** Aplica as rodadas de desempate de uma pergunta, em ordem; uma rodada sem voto nenhum não muda nada. */
-function aplicarDesempates(resultado, categoria, rodadas, contagens, porId) {
+function aplicarDesempates(resultado, categoria, rodadas, contagens, nomes) {
   for (const rodada of rodadas.filter((r) => r.category_id === categoria)) {
-    const placar = placarDesempate(rodada, contagens, porId);
+    const placar = placarDesempate(rodada, contagens, nomes);
     const topo = placar[0]?.votos ?? 0;
     if (!topo) continue;
     resultado.desempate = { rodada: rodada.round_no, placar };
@@ -89,16 +49,15 @@ function aplicarDesempates(resultado, categoria, rodadas, contagens, porId) {
   }
 }
 
-export function apurar(cats, inds, contagens, rodadas = []) {
-  const porId = new Map(inds.map((x) => [x.id, x]));
+/** nomes: Map(ID do Discord → apelido); contagens: [{ round_no, category_id, target, n }]. */
+export function apurar(cats, nomes, contagens, rodadas = []) {
   return cats.map((c) => {
     const ranking = doRound(contagens, 0, c.id)
-      .filter((r) => porId.has(r.nominee_id))
-      .map((r) => pessoa(porId.get(r.nominee_id), Number(r.n)))
+      .map((r) => pessoa(r.target, nomes, Number(r.n)))
       .sort(porVotos);
     const votos = ranking[0]?.votos ?? 0;
     const resultado = { categoria: c.id, titulo: c.title, ranking, votos, vencedores: votos ? ranking.filter((r) => r.votos === votos) : [] };
-    aplicarDesempates(resultado, c.id, rodadas, contagens, porId);
+    aplicarDesempates(resultado, c.id, rodadas, contagens, nomes);
     return resultado;
   });
 }
@@ -107,26 +66,25 @@ export function apurar(cats, inds, contagens, rodadas = []) {
  * O prêmio final vai para quem ganhou mais perguntas; empate numa pergunta conta para todos os empatados.
  * Se o prêmio final empatar, vale o desempate dele (category_id 0), quando houver.
  */
-export function melhorAmigo(apuracao, { inds = [], contagens = [], rodadas = [] } = {}) {
+export function melhorAmigo(apuracao, { nomes = new Map(), contagens = [], rodadas = [] } = {}) {
   const placar = new Map();
   for (const p of apuracao)
     for (const v of p.vencedores) {
-      const atual = placar.get(v.chave) ?? { id: v.id, chave: v.chave, nome: v.nome, user_id: v.user_id, premios: 0 };
+      const atual = placar.get(v.id) ?? { id: v.id, nome: v.nome, premios: 0 };
       atual.premios++;
-      placar.set(v.chave, atual);
+      placar.set(v.id, atual);
     }
   const ranking = [...placar.values()].sort((a, b) => b.premios - a.premios || ordemNome(a, b));
   const premios = ranking[0]?.premios ?? 0;
   const resultado = { ranking, premios, vencedores: premios ? ranking.filter((r) => r.premios === premios) : [] };
 
-  const porId = new Map(inds.map((x) => [x.id, x]));
   for (const rodada of rodadas.filter((r) => r.category_id === PREMIO_FINAL)) {
-    const votos = placarDesempate(rodada, contagens, porId);
+    const votos = placarDesempate(rodada, contagens, nomes);
     const topo = votos[0]?.votos ?? 0;
     if (!topo) continue;
-    const ganharam = new Set(votos.filter((v) => v.votos === topo).map((v) => v.chave));
+    const ganharam = new Set(votos.filter((v) => v.votos === topo).map((v) => v.id));
     resultado.desempate = { rodada: rodada.round_no, placar: votos };
-    resultado.vencedores = ranking.filter((r) => ganharam.has(r.chave));
+    resultado.vencedores = ranking.filter((r) => ganharam.has(r.id));
   }
   return resultado;
 }

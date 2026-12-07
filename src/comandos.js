@@ -18,15 +18,6 @@ export const COMANDOS = [
         { type: 3, name: 'premio_final', description: 'Padrão: Melhor "amigo" do ano', required: false, max_length: 120 },
       ]),
       sub('categorias', 'Edita as perguntas (uma por linha, até 25)'),
-      sub('indicados', 'Edita quem pode ser votado, pelo @ ou por nome (até 25)', [
-        {
-          type: 3,
-          name: 'categoria',
-          description: 'Lista só para esta pergunta (sem isso, edita a lista geral)',
-          required: false,
-          autocomplete: true,
-        },
-      ]),
       sub('ver', 'Mostra como está o Awards'),
       sub('abrir', 'Abre a votação e posta o botão Votar neste canal'),
       sub('status', 'Quantas pessoas já votaram (sem dizer quem nem em quem)'),

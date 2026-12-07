@@ -6,7 +6,7 @@ export const awardAtual = (DB, guild) =>
 export const awardsDoServidor = async (DB, guild) =>
   (await DB.prepare('SELECT id, name, status FROM awards WHERE guild_id = ? ORDER BY id DESC').bind(guild).all()).results;
 
-export const awardPorId =(DB, id) => DB.prepare('SELECT * FROM awards WHERE id = ?').bind(id).first();
+export const awardPorId = (DB, id) => DB.prepare('SELECT * FROM awards WHERE id = ?').bind(id).first();
 
 export async function criarAward(DB, { guild, nome, final, autor }) {
   const r = await DB.prepare(
@@ -20,35 +20,7 @@ export async function criarAward(DB, { guild, nome, final, autor }) {
 export const categorias = async (DB, id) =>
   (await DB.prepare('SELECT id, title FROM categories WHERE award_id = ? ORDER BY position').bind(id).all()).results;
 
-/** Todos os indicados do Awards: a lista geral (category_id null) e as listas próprias de cada pergunta. */
-export const indicados = async (DB, id) =>
-  (
-    await DB.prepare(
-      'SELECT id, category_id, position, name, user_id FROM nominees WHERE award_id = ? ORDER BY category_id, position',
-    )
-      .bind(id)
-      .all()
-  ).results;
-
-const inserirIndicado = (DB, awardId, categoriaId, k, x) =>
-  DB.prepare('INSERT INTO nominees (award_id, category_id, position, name, user_id) VALUES (?, ?, ?, ?, ?)').bind(
-    awardId,
-    categoriaId ?? null,
-    k,
-    x.name,
-    x.user_id ?? null,
-  );
-
-/** Troca uma lista de indicados (categoriaId null = lista geral). Lista vazia apaga a lista própria. */
-export async function substituirIndicados(DB, awardId, categoriaId, lista) {
-  const apagar =
-    categoriaId == null
-      ? DB.prepare('DELETE FROM nominees WHERE award_id = ? AND category_id IS NULL').bind(awardId)
-      : DB.prepare('DELETE FROM nominees WHERE award_id = ? AND category_id = ?').bind(awardId, categoriaId);
-  await DB.batch([apagar, ...lista.map((x, k) => inserirIndicado(DB, awardId, categoriaId, k, x))]);
-}
-
-/** Troca as perguntas mantendo as que continuam iguais (e as listas próprias delas). */
+/** Troca as perguntas mantendo as que continuam iguais. */
 export async function substituirCategorias(DB, id, titulos) {
   const atuais = await categorias(DB, id);
   const porTitulo = new Map(atuais.map((c) => [c.title, c.id]));
@@ -61,39 +33,41 @@ export async function substituirCategorias(DB, id, titulos) {
     }
     return DB.prepare('INSERT INTO categories (award_id, position, title) VALUES (?, ?, ?)').bind(id, k, t);
   });
-  for (const c of atuais.filter((c) => !mantidas.has(c.id)))
-    comandos.push(
-      DB.prepare('DELETE FROM nominees WHERE category_id = ?').bind(c.id),
-      DB.prepare('DELETE FROM categories WHERE id = ?').bind(c.id),
-    );
+  for (const c of atuais.filter((c) => !mantidas.has(c.id))) comandos.push(DB.prepare('DELETE FROM categories WHERE id = ?').bind(c.id));
   await DB.batch(comandos);
 }
 
-/** Copia perguntas e indicados de um Awards para outro (o do ano seguinte). */
-export async function copiarListas(DB, de, para) {
-  const [cats, inds] = await Promise.all([categorias(DB, de), indicados(DB, de)]);
-  const novos = cats.length
-    ? await DB.batch(cats.map((c, k) => DB.prepare('INSERT INTO categories (award_id, position, title) VALUES (?, ?, ?)').bind(para, k, c.title)))
-    : [];
-  const novoId = new Map(cats.map((c, k) => [c.id, novos[k].meta.last_row_id]));
-  if (inds.length)
-    await DB.batch(inds.map((x) => inserirIndicado(DB, para, x.category_id == null ? null : novoId.get(x.category_id), x.position, x)));
+/** Copia as perguntas de um Awards para outro (o do ano seguinte). */
+export async function copiarPerguntas(DB, de, para) {
+  const cats = await categorias(DB, de);
+  if (cats.length)
+    await DB.batch(cats.map((c, k) => DB.prepare('INSERT INTO categories (award_id, position, title) VALUES (?, ?, ?)').bind(para, k, c.title)));
 }
 
+/** Votos de um eleitor numa rodada: Map(pergunta → ID de quem recebeu o voto). */
 export async function votosDoEleitor(DB, id, rodada, eleitor) {
-  const { results } = await DB.prepare('SELECT category_id, nominee_id FROM votes WHERE award_id = ? AND round_no = ? AND voter = ?')
+  const { results } = await DB.prepare('SELECT category_id, target FROM votes WHERE award_id = ? AND round_no = ? AND voter = ?')
     .bind(id, rodada, eleitor)
     .all();
-  return new Map(results.map((r) => [r.category_id, r.nominee_id]));
+  return new Map(results.map((r) => [r.category_id, r.target]));
 }
 
-export const salvarVoto = (DB, id, rodada, eleitor, categoria, indicado) =>
-  DB.prepare(
-    `INSERT INTO votes (award_id, round_no, voter, category_id, nominee_id) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (award_id, round_no, voter, category_id) DO UPDATE SET nominee_id = excluded.nominee_id`,
-  )
-    .bind(id, rodada, eleitor, categoria, indicado)
-    .run();
+/** Guarda o voto e o nome atual de quem recebeu (para mostrar no resultado). */
+export const salvarVoto = (DB, id, rodada, eleitor, categoria, alvo, nome) =>
+  DB.batch([
+    DB.prepare(
+      `INSERT INTO votes (award_id, round_no, voter, category_id, target) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (award_id, round_no, voter, category_id) DO UPDATE SET target = excluded.target`,
+    ).bind(id, rodada, eleitor, categoria, alvo),
+    DB.prepare(
+      `INSERT INTO people (award_id, user_id, name) VALUES (?, ?, ?)
+       ON CONFLICT (award_id, user_id) DO UPDATE SET name = excluded.name`,
+    ).bind(id, alvo, nome),
+  ]);
+
+/** Nomes de quem já recebeu voto: Map(ID → apelido no servidor). */
+export const pessoas = async (DB, id) =>
+  new Map((await DB.prepare('SELECT user_id, name FROM people WHERE award_id = ?').bind(id).all()).results.map((r) => [r.user_id, r.name]));
 
 export const confirmar = (DB, id, rodada, eleitor) =>
   DB.prepare('INSERT OR IGNORE INTO ballots (award_id, round_no, voter) VALUES (?, ?, ?)').bind(id, rodada, eleitor).run();
@@ -101,14 +75,14 @@ export const confirmar = (DB, id, rodada, eleitor) =>
 export const confirmou = async (DB, id, rodada, eleitor) =>
   !!(await DB.prepare('SELECT 1 AS ok FROM ballots WHERE award_id = ? AND round_no = ? AND voter = ?').bind(id, rodada, eleitor).first());
 
-/** Votos por rodada, pergunta e indicado, contando só quem confirmou naquela rodada. */
+/** Votos por rodada, pergunta e pessoa, contando só quem confirmou naquela rodada. */
 export const contagens = async (DB, id) =>
   (
     await DB.prepare(
-      `SELECT v.round_no, v.category_id, v.nominee_id, COUNT(*) AS n
+      `SELECT v.round_no, v.category_id, v.target, COUNT(*) AS n
          FROM votes v JOIN ballots b ON b.award_id = v.award_id AND b.round_no = v.round_no AND b.voter = v.voter
         WHERE v.award_id = ?
-        GROUP BY v.round_no, v.category_id, v.nominee_id`,
+        GROUP BY v.round_no, v.category_id, v.target`,
     )
       .bind(id)
       .all()
@@ -138,7 +112,7 @@ export async function avancarRevelacao(DB, id, de, para) {
   return r.meta.changes > 0;
 }
 
-/** Rodadas de desempate: [{ round_no, category_id, options: [ids dos indicados] }], em ordem. */
+/** Rodadas de desempate: [{ round_no, category_id, options: [IDs dos empatados] }], em ordem. */
 export const rodadas = async (DB, id) =>
   (
     await DB.prepare('SELECT round_no, category_id, options FROM runoffs WHERE award_id = ? ORDER BY round_no, rowid').bind(id).all()
@@ -160,6 +134,8 @@ export const abrirDesempate = (DB, id, rodada, itens) =>
 
 export const apagar = (DB, id) =>
   DB.batch([
-    ...['votes', 'ballots', 'categories', 'nominees', 'runoffs'].map((t) => DB.prepare(`DELETE FROM ${t} WHERE award_id = ?`).bind(id)),
+    ...['votes', 'ballots', 'categories', 'nominees', 'runoffs', 'people'].map((t) =>
+      DB.prepare(`DELETE FROM ${t} WHERE award_id = ?`).bind(id),
+    ),
     DB.prepare('DELETE FROM awards WHERE id = ?').bind(id),
   ]);

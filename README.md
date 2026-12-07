@@ -1,7 +1,7 @@
 # 🏆 Awards bot
 
 Bot de Discord para o **Awards do servidor**: aquela votação de fim de ano com perguntas como
-*"Amigo" mais animado do ano*, em que cada pessoa vota em 1 indicado por pergunta, com **voto secreto**,
+*"Amigo" mais animado do ano*, em que cada pessoa escolhe 1 pessoa do servidor (pelo @) por pergunta, com **voto secreto**,
 e depois os prêmios são **revelados um por um** ao vivo na call.
 
 - Roda de graça na **Cloudflare** (Workers + banco D1). Fica no ar o tempo todo, sem PC ligado.
@@ -13,12 +13,10 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 
 | Comando | O que faz |
 | --- | --- |
-| `/awards criar nome:` | Cria o Awards (rascunho). Se já teve um antes, copia as perguntas e os indicados dele. Opcional: `premio_final:` (padrão: *Melhor "amigo" do ano*). |
+| `/awards criar nome:` | Cria o Awards (rascunho). Se já teve um antes, copia as perguntas dele. Opcional: `premio_final:` (padrão: *Melhor "amigo" do ano*). |
 | `/awards categorias` | Abre a lista de perguntas, uma por linha (até 25). Na primeira vez já vem um modelo pronto. |
-| `/awards indicados` | Lista **geral** de quem pode ser votado: escolha pelo **@** e/ou escreva **nomes** (apelidos, quem não está no servidor). Até 25. |
-| `/awards indicados categoria:` | Lista **própria** de uma pergunta. Mandar igual à geral volta a usar a geral. |
-| `/awards ver` | Mostra perguntas, indicados e quantos votaram. |
-| `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal, com a lista de todos os indicados (sem repetir). |
+| `/awards ver` | Mostra as perguntas e quantos votaram. |
+| `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal. |
 | `/awards status` | Quantas pessoas confirmaram (sem dizer quem nem em quem). |
 | `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate) e avisa se houve empate. O `canal:` opcional vira o destino do aviso, da revelação e do resumo. |
 | `/awards desempate` | **Opcional:** nova rodada só com as perguntas empatadas e só os empatados. Se não usar, fica empatado mesmo. |
@@ -28,10 +26,10 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 
 ### Para quem vota
 
-**Só os indicados votam:** quem não estiver na lista pelo **@** recebe um aviso e não vota
-(um nome escrito igual ao apelido de alguém marcado pelo @ conta como essa pessoa).
+**Qualquer um do servidor vota**, e não há lista de indicados: em cada pergunta você escolhe **1 pessoa do servidor pelo @**
+(o menu de pessoas do próprio Discord; digite o nome para buscar). Bots não podem ser escolhidos.
 Clicar em **🗳️ Votar**. As telas aparecem **só para você** (mensagens efêmeras): uma pergunta por vez,
-um menu com os indicados, e no fim a revisão com o botão **Confirmar votos**. Dá para mudar até a votação fechar.
+o menu de pessoas, e no fim a revisão com o botão **Confirmar votos**. Dá para mudar até a votação fechar.
 
 ### A revelação
 
@@ -43,7 +41,7 @@ No fim sai o resumo no formato de sempre:
 > O prêmio de ***'"Amigo" mais otaku do ano'*** foi para: 🏆 ***Vitor / Tio A*** - Empate - **3 / 3** votos
 
 O prêmio final vai para quem ganhou mais perguntas (empate numa pergunta conta para todos os empatados).
-A mesma pessoa em listas diferentes é somada: pelo @ é a mesma conta; escrita à mão, o mesmo nome.
+No resultado aparece o apelido da pessoa no servidor e a menção dela.
 
 ### Sobre o sigilo
 
