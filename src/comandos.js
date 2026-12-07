@@ -15,7 +15,6 @@ export const COMANDOS = [
     options: [
       sub('criar', 'Cria um Awards novo (começa como rascunho)', [
         { type: 3, name: 'nome', description: 'Padrão: Awards + o ano atual', required: false, max_length: 80 },
-        { type: 3, name: 'premio_final', description: 'Padrão: Melhor "amigo" do ano', required: false, max_length: 120 },
       ]),
       sub('categorias', 'Edita as perguntas (uma por linha, até 25)'),
       sub('ver', 'Mostra como está o Awards'),

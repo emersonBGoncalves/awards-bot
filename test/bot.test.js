@@ -214,13 +214,21 @@ test('votação completa: secreta, só conta quem confirmou, e revela no formato
   assert.equal(
     resumo,
     [
-      '📜 **Awards 2026: resultado completo**',
+      '# 🏆 Awards 2026',
+      '-# O resultado completo, para guardar',
       '',
-      `O prêmio de ***'"Amigo" mais animado do ano'*** foi para: 🏆 ***<@emerson>*** com **3** votos`,
-      `O prêmio de ***'"Amigo" mais otaku do ano'*** foi para: 🏆 ***<@tioa> / <@vitor>*** - Empate - **2 / 2** votos`,
-      `O prêmio de ***'"Amigo" AFK do ano'*** foi para: 🏆 ***<@daniel> / <@emerson>*** - Empate - **2 / 2** votos`,
-      'E...',
-      `O prêmio de ***'Melhor "amigo" do ano'*** foi para: 🏆 ***<@emerson>*** com **2** prêmios`,
+      '> ### "Amigo" mais animado do ano',
+      '> 🏆 <@emerson> · **3 votos**',
+      '',
+      '> ### "Amigo" mais otaku do ano',
+      '> 🤝 <@tioa> & <@vitor> · **empate, 2 votos cada**',
+      '',
+      '> ### "Amigo" AFK do ano',
+      '> 🤝 <@daniel> & <@emerson> · **empate, 2 votos cada**',
+      '',
+      '## 👑 Melhor "amigo" do ano',
+      '> 🏆 <@emerson>',
+      '> -# 🥈 <@daniel> 1 · 🥈 <@tioa> 1 · 🥈 <@vitor> 1',
     ].join('\n'),
   );
 
@@ -271,8 +279,8 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
   // AFK empatou na 1ª rodada de desempate e foi decidido na 2ª.
   assert.match(cartoes[2].embeds[0].description, /# 🏆 Emerson\n<@emerson> · \*\*1 voto\*\*\n⚖️ Desempate: Emerson 1 x Daniel 0/);
   assert.doesNotMatch(cartoes[4].embeds[0].description, /Desempate/);
-  assert.match(resumo, /🏆 \*\*\*<@vitor>\*\*\* com \*\*1\*\* voto - Desempate - \*\*2 x 0\*\*/);
-  assert.match(resumo, /'Melhor "amigo" do ano'\*\*\* foi para: 🏆 \*\*\*<@emerson> \/ <@tioa> \/ <@vitor>\*\*\* - Empate - \*\*1 \/ 1 \/ 1\*\* prêmio$/m);
+  assert.match(resumo, /> 🏆 <@vitor> · \*\*1 voto\*\*\n> -# ⚖️ Levou no desempate: 2 x 0/);
+  assert.match(resumo, /## 👑 Melhor "amigo" do ano\n> 🤝 <@emerson>, <@tioa> & <@vitor> · \*\*empate\*\*$/);
 });
 
 test('revelar tudo de uma vez agrupa os cartões e manda o resumo', async () => {
@@ -368,7 +376,7 @@ test('nomes com * ou _ aparecem certinho no resultado', async () => {
   assert.equal(cartao.title, 'Mais *top*');
   assert.match(cartao.description, /# 🏆 x\\_x/);
   const resumo = enviados.map((m) => m.corpo.content ?? '').join('\n');
-  assert.match(resumo, /'Mais \\\*top\\\*'.*<@xx>/);
+  assert.match(resumo, /> ### Mais \\\*top\\\*\n> 🏆 <@xx>/);
 });
 
 test('o Worker confere a assinatura do Discord', async () => {

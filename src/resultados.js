@@ -90,37 +90,63 @@ export function empatesPendentes(apuracao) {
 
 const placarTexto = (placar, nome = (p) => escapar(p.nome)) => placar.map((p) => `${nome(p)} ${p.votos}`).join(' x ');
 
-// ---------- Formato clássico (igual ao que vocês postavam), usado no resumo para guardar ----------
+// ---------- Resultado completo em texto, para guardar: um bloco de citação por prêmio ----------
 
-function linhaClassica(titulo, r, valor, um, varios) {
-  const t = `***'${escapar(titulo)}'***`;
-  const { vencedores, desempate } = r;
-  if (!vencedores.length) return `O prêmio de ${t} não teve vencedor`;
-  const nomes = vencedores.map(nomeResumo).join(' / ');
-  const unidade = valor === 1 ? um : varios;
-  const extra = desempate ? ` - Desempate - **${desempate.placar.map((p) => p.votos).join(' x ')}**` : '';
-  if (vencedores.length === 1) return `O prêmio de ${t} foi para: 🏆 ***${nomes}*** com **${valor}** ${unidade}${extra}`;
-  return `O prêmio de ${t} foi para: 🏆 ***${nomes}*** - Empate - **${vencedores.map(() => valor).join(' / ')}** ${unidade}${extra}`;
+const quem = (lista) => juntarNomes(lista.map(nomeResumo)); // "<@a>, <@b> & <@c>"
+
+/** Linha do vencedor (ou dos empatados) de um prêmio, dentro da citação. */
+function linhaVencedor(r, valor, um, varios) {
+  const { vencedores } = r;
+  if (!vencedores.length) return null;
+  if (vencedores.length === 1) return `> 🏆 ${quem(vencedores)} · **${conta(valor, um, varios)}**`;
+  return `> 🤝 ${quem(vencedores)} · **empate, ${conta(valor, um, varios)} cada**`;
 }
 
-export function linhasClassicas(aw, apuracao, melhor) {
-  return [
-    ...apuracao.map((p) => linhaClassica(p.titulo, p, p.votos, 'voto', 'votos')),
-    'E...',
-    linhaClassica(aw.final_title, melhor, melhor.premios, 'prêmio', 'prêmios'),
+function blocoPergunta(p) {
+  const linhas = [`> ### ${escapar(p.titulo)}`, linhaVencedor(p, p.votos, 'voto', 'votos') ?? '> 🦗 *Ninguém recebeu voto*'];
+  if (p.desempate)
+    linhas.push(
+      `> -# ⚖️ ${p.vencedores.length > 1 ? 'Empatou de novo no desempate' : 'Levou no desempate'}: ${p.desempate.placar.map((x) => x.votos).join(' x ')}`,
+    );
+  return linhas.join('\n');
+}
+
+function blocoMelhor(aw, melhor) {
+  // Sem "N prêmios" no fim: o prêmio final não tem voto, é só quem levou mais.
+  const { vencedores } = melhor;
+  const linhas = [
+    `## 👑 ${escapar(aw.final_title)}`,
+    !vencedores.length ? '> 🤷 *Ninguém levou troféu*' : vencedores.length === 1 ? `> 🏆 ${quem(vencedores)}` : `> 🤝 ${quem(vencedores)} · **empate**`,
   ];
+  // Logo abaixo, quem mais levou troféu depois do(s) vencedor(es), com a posição.
+  const ganhou = new Set(melhor.vencedores.map((v) => v.id));
+  const pos = posicoes(melhor.ranking, 'premios');
+  const resto = melhor.ranking
+    .map((r, k) => ({ ...r, pos: pos[k] }))
+    .filter((r) => !ganhou.has(r.id))
+    .slice(0, 9)
+    .map((r) => `${MEDALHAS[r.pos - 1] ?? `${r.pos}º`} ${nomeResumo(r)} ${r.premios}`);
+  if (resto.length) linhas.push(`> -# ${resto.join(' · ')}`);
+  return linhas.join('\n');
 }
 
-/** Resumo completo em texto, dividido em mensagens de até ~1900 caracteres (o limite do Discord é 2000). */
+/**
+ * Resultado completo em texto, em blocos de citação do Discord, dividido em mensagens de até ~1900 caracteres
+ * (o limite é 2000) sem nunca partir um bloco no meio.
+ */
 export function resumoMensagens(aw, apuracao, melhor, limite = 1900) {
-  const linhas = [`📜 **${escapar(aw.name)}: resultado completo**`, '', ...linhasClassicas(aw, apuracao, melhor)];
+  const blocos = [
+    `# 🏆 ${escapar(aw.name)}\n-# O resultado completo, para guardar`,
+    ...apuracao.map(blocoPergunta),
+    blocoMelhor(aw, melhor),
+  ].map((b) => corta(b, limite));
   const mensagens = [];
   let atual = '';
-  for (const l of linhas.map((l) => corta(l, limite))) {
-    if (atual && atual.length + 1 + l.length > limite) {
+  for (const b of blocos) {
+    if (atual && atual.length + 2 + b.length > limite) {
       mensagens.push(atual);
-      atual = l;
-    } else atual = atual ? `${atual}\n${l}` : l || '​';
+      atual = b;
+    } else atual = atual ? `${atual}\n\n${b}` : b;
   }
   if (atual) mensagens.push(atual);
   return mensagens;

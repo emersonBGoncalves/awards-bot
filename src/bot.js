@@ -59,7 +59,7 @@ async function comando(i, env, ctx) {
     const id = await db.criarAward(env.DB, {
       guild: i.guild_id,
       nome,
-      final: opcoes.premio_final?.trim() || PREMIO_FINAL_PADRAO,
+      final: PREMIO_FINAL_PADRAO,
       autor: usuario(i).id,
     });
     let copiado;

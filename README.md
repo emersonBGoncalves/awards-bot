@@ -13,7 +13,7 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 
 | Comando | O que faz |
 | --- | --- |
-| `/awards criar nome:` | Cria o Awards (rascunho). Se já teve um antes, copia as perguntas dele. Opcional: `premio_final:` (padrão: *Melhor "amigo" do ano*). |
+| `/awards criar nome:` | Cria o Awards (rascunho). Se já teve um antes, copia as perguntas dele. O prêmio final é sempre o *Melhor "amigo" do ano*. |
 | `/awards categorias` | Abre a lista de perguntas, uma por linha (até 25). Na primeira vez já vem um modelo pronto. |
 | `/awards ver` | Mostra as perguntas e quantos votaram. |
 | `/awards abrir` | Abre a votação e posta o botão **🗳️ Votar** no canal. |
