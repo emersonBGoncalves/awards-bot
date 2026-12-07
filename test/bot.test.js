@@ -56,7 +56,8 @@ const idCategoria = async (titulo) => (await env.DB.prepare('SELECT id FROM cate
 async function prepararAwards() {
   await cmd('criar', [{ name: 'nome', value: 'Awards 2026' }]);
   await perguntas('"Amigo" mais animado do ano\n"Amigo" mais otaku do ano\n"Amigo" AFK do ano');
-  await indicados('g', 'Emerson\nVitor\nTio A\nDaniel');
+  // Quem vota precisa ser indicado pelo @: cada eleitor do teste é um indicado.
+  await indicados('g', '', { ana: 'Emerson', bia: 'Vitor', caio: 'Tio A', duda: 'Daniel', edu: 'Edrick', eva: 'Lima' });
   const r = await cmd('abrir');
   assert.equal(r.type, 4);
   assert.equal(r.data.components[0].components[0].custom_id, 'votar:1');
@@ -144,8 +145,8 @@ test('indicados pelo @ e por nome, com lista própria numa pergunta', async () =
   await indicados(afk, 'Daniel', { 111: 'Matheus' });
 
   await cmd('abrir');
-  await votarTudo('ana', ['Matheus', 'Matheus']);
-  const t = await votarTudo('bia', ['Vitor', 'Daniel'], false);
+  await votarTudo('111', ['Matheus', 'Matheus']);
+  const t = await votarTudo('222', ['Vitor', 'Daniel'], false);
   assert.ok(t);
 
   await cmd('revelar');
@@ -193,11 +194,11 @@ test('votação completa: secreta, só conta quem confirmou, e revela no formato
   const { cartoes, resumo } = await revelarTudoUmPorUm();
   assert.equal(cartoes.length, 5, '3 perguntas, o "E..." e o prêmio final');
   assert.equal(cartoes[0].embeds[0].title, '"Amigo" mais animado do ano');
-  assert.match(cartoes[0].embeds[0].description, /# 🏆 Emerson\n\*\*3 votos\*\*/);
+  assert.match(cartoes[0].embeds[0].description, /# 🏆 Emerson\n<@ana> · \*\*3 votos\*\*/);
   assert.match(cartoes[0].embeds[0].description, /▸ Vitor · 1/);
-  assert.match(cartoes[1].embeds[0].description, /Tio A & Vitor\n\*\*Empate!\*\* 2 votos para cada/);
+  assert.match(cartoes[1].embeds[0].description, /Tio A & Vitor\n\*\*Empate!\*\* 2 votos para cada\n<@caio> <@bia>/);
   assert.match(cartoes[3].embeds[0].description, /^# E\.\.\./);
-  assert.match(cartoes[4].embeds[0].description, /# 👑 Emerson\n\*\*2 prêmios\*\*/);
+  assert.match(cartoes[4].embeds[0].description, /# 👑 Emerson\n<@ana> · \*\*2 prêmios\*\*/);
   assert.deepEqual(cartoes[4].components, [], 'o último cartão não tem botões');
 
   assert.equal(
@@ -206,11 +207,11 @@ test('votação completa: secreta, só conta quem confirmou, e revela no formato
       '📜 **Awards 2026: resultado completo**',
       '',
       'Resultados',
-      `O prêmio de ***'"Amigo" mais animado do ano'*** foi para: 🏆 ***Emerson*** com **3** votos`,
-      `O prêmio de ***'"Amigo" mais otaku do ano'*** foi para: 🏆 ***Tio A / Vitor*** - Empate - **2 / 2** votos`,
-      `O prêmio de ***'"Amigo" AFK do ano'*** foi para: 🏆 ***Daniel / Emerson*** - Empate - **2 / 2** votos`,
+      `O prêmio de ***'"Amigo" mais animado do ano'*** foi para: 🏆 ***<@ana>*** com **3** votos`,
+      `O prêmio de ***'"Amigo" mais otaku do ano'*** foi para: 🏆 ***<@caio> / <@bia>*** - Empate - **2 / 2** votos`,
+      `O prêmio de ***'"Amigo" AFK do ano'*** foi para: 🏆 ***<@duda> / <@ana>*** - Empate - **2 / 2** votos`,
       'E...',
-      `O prêmio de ***'Melhor "amigo" do ano'*** foi para: 🏆 ***Emerson*** com **2** prêmios`,
+      `O prêmio de ***'Melhor "amigo" do ano'*** foi para: 🏆 ***<@ana>*** com **2** prêmios`,
     ].join('\n'),
   );
 
@@ -226,7 +227,7 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
 
   const r1 = await cmd('desempate');
   assert.match(r1.data.embeds[0].description, /Deu empate em 3 perguntas/);
-  assert.match(r1.data.embeds[0].description, /Emerson x Vitor/);
+  assert.match(r1.data.embeds[0].description, /<@ana> x <@bia>/);
 
   // A tela do desempate só tem as perguntas empatadas e só os empatados.
   const tela = await clique('votar:1', 'caio');
@@ -257,12 +258,12 @@ test('desempate: revota só entre os empatados, e depois o prêmio final', async
 
   await cmd('revelar');
   const { cartoes, resumo } = await revelarTudoUmPorUm();
-  assert.match(cartoes[0].embeds[0].description, /# 🏆 Vitor\n\*\*1 voto\*\*\n⚖️ Desempate: Vitor 2 x Emerson 0/);
+  assert.match(cartoes[0].embeds[0].description, /# 🏆 Vitor\n<@bia> · \*\*1 voto\*\*\n⚖️ Desempate: Vitor 2 x Emerson 0/);
   // AFK empatou na 1ª rodada de desempate e foi decidido na 2ª.
-  assert.match(cartoes[2].embeds[0].description, /# 🏆 Emerson\n\*\*1 voto\*\*\n⚖️ Desempate: Emerson 1 x Daniel 0/);
+  assert.match(cartoes[2].embeds[0].description, /# 🏆 Emerson\n<@ana> · \*\*1 voto\*\*\n⚖️ Desempate: Emerson 1 x Daniel 0/);
   assert.match(cartoes[4].embeds[0].description, /# 👑 Tio A[\s\S]*⚖️ Desempate: Tio A 1 x/);
-  assert.match(resumo, /🏆 \*\*\*Vitor\*\*\* com \*\*1\*\* voto - Desempate - \*\*2 x 0\*\*/);
-  assert.match(resumo, /'Melhor "amigo" do ano'\*\*\* foi para: 🏆 \*\*\*Tio A\*\*\* com \*\*1\*\* prêmio - Desempate/);
+  assert.match(resumo, /🏆 \*\*\*<@bia>\*\*\* com \*\*1\*\* voto - Desempate - \*\*2 x 0\*\*/);
+  assert.match(resumo, /'Melhor "amigo" do ano'\*\*\* foi para: 🏆 \*\*\*<@caio>\*\*\* com \*\*1\*\* prêmio - Desempate/);
 });
 
 test('revelar tudo de uma vez agrupa os cartões e manda o resumo', async () => {
@@ -342,6 +343,33 @@ test('apagar deixa escolher qual Awards e só apaga depois do botão', async () 
   assert.deepEqual(restam, ['Awards 2027']);
 });
 
+test('só os indicados (pelo @) podem votar', async () => {
+  await cmd('criar');
+  await perguntas('Mais animado\nMais AFK');
+  await indicados('g', 'Fuzeto');
+  const semNinguem = await cmd('abrir');
+  assert.match(semNinguem.data.content, /Só os indicados marcados pelo \*\*@\*\* podem votar/);
+
+  // "Tio A" escrito à mão na lista da pergunta é a mesma pessoa que o @ com esse apelido na lista geral.
+  const salvo = await indicados('g', 'Fuzeto', { 111: 'Tio A', 222: 'Vitor' });
+  assert.match(salvo.data.content, /Sem @, não vão poder votar:\*\* Fuzeto/);
+  await indicados(await idCategoria('Mais AFK'), 'Tio A\nFuzeto');
+  const ver = await cmd('ver');
+  assert.equal(ver.data.embeds[0].fields[1].value, 'Fuzeto');
+
+  const aberto = await cmd('abrir');
+  assert.match(aberto.data.embeds[0].description, /Só os indicados podem votar/);
+  const estranho = await clique('votar:1', '999');
+  assert.equal(estranho.data.flags, 64);
+  assert.match(estranho.data.content, /Só os indicados do Awards podem votar/);
+
+  await votarTudo('111', ['Tio A', 'Tio A']);
+  await cmd('revelar');
+  const { cartoes } = await revelarTudoUmPorUm();
+  // Os dois prêmios contam para a mesma pessoa, mesmo vindo de uma linha @ e de um nome escrito.
+  assert.match(cartoes.at(-1).embeds[0].description, /# 👑 Tio A\n<@111> · \*\*2 prêmios\*\*/);
+});
+
 test('votar depois de encerrar é recusado', async () => {
   await prepararAwards();
   await cmd('encerrar');
@@ -355,13 +383,13 @@ test('novo Awards copia perguntas e indicados (com as listas próprias) do anter
   await cmd('criar', [{ name: 'nome', value: 'Awards 2027' }]);
   const ver = await cmd('ver');
   assert.match(ver.data.embeds[0].description, /Perguntas \(3\)/);
-  assert.equal(ver.data.embeds[0].fields[0].name, 'Indicados da lista geral (4)');
+  assert.equal(ver.data.embeds[0].fields[0].name, 'Indicados da lista geral (6)');
 });
 
 test('nomes com * ou _ aparecem certinho no resultado', async () => {
   await cmd('criar', [{ name: 'nome', value: 'Awards' }]);
   await perguntas('Mais *top*');
-  await indicados('g', 'x_x\nB');
+  await indicados('g', 'x_x', { ana: 'B' });
   await cmd('abrir');
   await votarTudo('ana', ['x_x']);
   await cmd('revelar');

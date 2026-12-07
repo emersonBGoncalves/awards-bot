@@ -4,7 +4,8 @@ import {
 } from './discord.js';
 import * as db from './db.js';
 import {
-  OURO, PREMIO_FINAL, escapar, corta, chavePessoa, listasPorCategoria, apurar, melhorAmigo, empatesPendentes,
+  OURO, PREMIO_FINAL, escapar, corta, chavePessoa, listasPorCategoria, vincularPorNome, podemVotar, semArroba,
+  apurar, melhorAmigo, empatesPendentes,
   embedAbertura, passosRevelacao, resumoMensagens, agruparEmbeds,
 } from './resultados.js';
 import { paginaVoto, paginaRevisao, paginaConfirmado, primeiraSemVoto } from './votacao.js';
@@ -35,6 +36,11 @@ export async function chaveEleitor(segredo, awardId, userId) {
 
 /** Ano no horário de Brasília (o Awards de dezembro é do ano que está acabando). */
 export const anoAtual = (agora = new Date()) => new Date(agora.getTime() - 3 * 3600 * 1000).getUTCFullYear();
+
+/** Indicados do Awards já com os nomes escritos ligados ao @ de mesmo nome. */
+const indicadosDe = async (DB, id) => vincularPorNome(await db.indicados(DB, id));
+
+const SO_INDICADOS = '🎟️ Só os indicados do Awards podem votar. Se você deveria estar na lista, fala com quem organiza.';
 
 const botoesRevelar = (id) =>
   linha(botao('Revelar próximo 🏆', `rev:prox:${id}`, 1), botao('Revelar tudo ⏩', `rev:tudo:${id}`, 2));
@@ -240,8 +246,9 @@ async function abrirIndicados(env, aw, categoriaEscolhida) {
 }
 
 async function embedVer(DB, aw) {
-  const [cats, inds, part] = await Promise.all([db.categorias(DB, aw.id), db.indicados(DB, aw.id), db.participacao(DB, aw.id)]);
+  const [cats, inds, part] = await Promise.all([db.categorias(DB, aw.id), indicadosDe(DB, aw.id), db.participacao(DB, aw.id)]);
   const gerais = inds.filter((x) => x.category_id == null);
+  const sem = semArroba(listasPorCategoria(cats, inds));
   const lista = cats
     .map((c, k) => {
       const proprios = inds.filter((x) => x.category_id === c.id);
@@ -260,6 +267,9 @@ async function embedVer(DB, aw) {
         name: `Indicados da lista geral (${gerais.length})`,
         value: corta(gerais.map(exibir).join(' · ') || '*nenhum ainda: use `/awards indicados`*', 1024),
       },
+      ...(sem.length
+        ? [{ name: '⚠️ Sem @: não vão poder votar', value: corta(sem.map(escapar).join(' · '), 1024) }]
+        : []),
       { name: 'Situação', value: SITUACAO[aw.status], inline: true },
       { name: 'Votos confirmados', value: String(part.confirmados), inline: true },
     ],
@@ -268,11 +278,13 @@ async function embedVer(DB, aw) {
 
 async function abrir(i, env, aw) {
   if (aw.status === 'encerrado') return erro('Essa votação já foi encerrada.');
-  const [cats, inds] = await Promise.all([db.categorias(env.DB, aw.id), db.indicados(env.DB, aw.id)]);
+  const [cats, inds] = await Promise.all([db.categorias(env.DB, aw.id), indicadosDe(env.DB, aw.id)]);
   if (!cats.length) return erro('Faltam as perguntas: use `/awards categorias`.');
   const listas = listasPorCategoria(cats, inds);
   const vazia = cats.find((c) => !listas.get(c.id).length);
   if (vazia) return erro(`A pergunta **${escapar(vazia.title)}** está sem indicados. Use \`/awards indicados\`.`);
+  if (!podemVotar(listas).size)
+    return erro('Só os indicados marcados pelo **@** podem votar, e ainda não há nenhum. Marque as pessoas em `/awards indicados`.');
   // Todos os indicados de todas as perguntas, sem repetir a mesma pessoa.
   const unicos = new Map();
   for (const x of [...listas.values()].flat()) if (!unicos.has(chavePessoa(x))) unicos.set(chavePessoa(x), x);
@@ -286,7 +298,8 @@ async function abrir(i, env, aw) {
         title: `🗳️ ${corta(aw.name, 240)}: votação aberta!`,
         description:
           `São **${cats.length} perguntas** e **${pessoas} indicados**. Em cada pergunta você escolhe **1 pessoa**.\n\n` +
-          '🔒 **O voto é secreto:** as telas de votação só aparecem para você, e o bot não guarda quem votou em quem.\n\n' +
+          '🔒 **O voto é secreto:** as telas de votação só aparecem para você, e o bot não guarda quem votou em quem.\n' +
+          '🎟️ **Só os indicados podem votar.**\n\n' +
           'Clique em **Votar** para começar. Dá para mudar o voto até a votação fechar.' +
           `\n\n**👥 Indicados (${pessoas})**\n${participantes.map(exibir).join(' · ')}`,
       },
@@ -340,9 +353,18 @@ async function modalEnviado(i, env) {
     if (lista.some((x) => x.name.length > 80)) return erro('Cada nome pode ter até 80 caracteres.');
 
     const nomes = lista.map(exibir).join(' · ');
+    // Depois de salvar, avisa quem ficou sem @ (e por isso não vai poder votar).
+    const semVoto = async () => {
+      const [cats, todos] = await Promise.all([db.categorias(env.DB, aw.id), indicadosDe(env.DB, aw.id)]);
+      const sem = semArroba(listasPorCategoria(cats, todos));
+      return sem.length
+        ? `\n\n⚠️ **Sem @, não vão poder votar:** ${sem.map(escapar).join(' · ')}\n` +
+            'Para votar, a pessoa tem que estar marcada pelo @ (um nome escrito igual ao apelido de alguém marcado já conta como ela).'
+        : '';
+    };
     if (alvo === 'g') {
       await db.substituirIndicados(env.DB, aw.id, null, lista);
-      return aviso(`✅ Lista geral com **${lista.length}** indicados: ${nomes}`);
+      return aviso(`✅ Lista geral com **${lista.length}** indicados: ${nomes}${await semVoto()}`);
     }
     const cats = await db.categorias(env.DB, aw.id);
     const cat = cats.find((c) => String(c.id) === alvo);
@@ -351,10 +373,10 @@ async function modalEnviado(i, env) {
     const mesma = (a, b) => a.length === b.length && a.map(chavePessoa).sort().join('|') === b.map(chavePessoa).sort().join('|');
     if (mesma(lista, gerais)) {
       await db.substituirIndicados(env.DB, aw.id, cat.id, []);
-      return aviso(`✅ **${escapar(cat.title)}** voltou a usar a lista geral.`);
+      return aviso(`✅ **${escapar(cat.title)}** voltou a usar a lista geral.${await semVoto()}`);
     }
     await db.substituirIndicados(env.DB, aw.id, cat.id, lista);
-    return aviso(`✅ **${escapar(cat.title)}** agora tem lista própria com **${lista.length}** indicados: ${nomes}`);
+    return aviso(`✅ **${escapar(cat.title)}** agora tem lista própria com **${lista.length}** indicados: ${nomes}${await semVoto()}`);
   }
   return erro('Formulário desconhecido.');
 }
@@ -388,7 +410,7 @@ async function votar(i, env, acao, partes) {
   const eleitor = await chaveEleitor(env.VOTER_SECRET, aw.id, usuario(i).id);
   const [todasCats, inds, votos, confirmado, desempates] = await Promise.all([
     db.categorias(env.DB, aw.id),
-    db.indicados(env.DB, aw.id),
+    indicadosDe(env.DB, aw.id),
     db.votosDoEleitor(env.DB, aw.id, rodada, eleitor),
     db.confirmou(env.DB, aw.id, rodada, eleitor),
     rodada ? db.rodadas(env.DB, aw.id) : [],
@@ -396,6 +418,9 @@ async function votar(i, env, acao, partes) {
   const porId = new Map(inds.map((x) => [x.id, x]));
   let cats = todasCats;
   let listas = listasPorCategoria(todasCats, inds);
+  // Só vota quem é indicado (pelo @) em alguma pergunta, inclusive no desempate.
+  if (!podemVotar(listas).has(usuario(i).id))
+    return naTelaDeVoto ? atualizar({ content: SO_INDICADOS, embeds: [], components: [] }) : erro(SO_INDICADOS);
   let tituloTela = aw;
   if (rodada) {
     // No desempate, só as perguntas empatadas e só os empatados.
@@ -443,7 +468,7 @@ async function votar(i, env, acao, partes) {
 async function montarRevelacao(DB, aw) {
   const [cats, inds, contagens, rodadas] = await Promise.all([
     db.categorias(DB, aw.id),
-    db.indicados(DB, aw.id),
+    indicadosDe(DB, aw.id),
     db.contagens(DB, aw.id),
     db.rodadas(DB, aw.id),
   ]);

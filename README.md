@@ -28,6 +28,8 @@ e depois os prêmios são **revelados um por um** ao vivo na call.
 
 ### Para quem vota
 
+**Só os indicados votam:** quem não estiver na lista pelo **@** recebe um aviso e não vota
+(um nome escrito igual ao apelido de alguém marcado pelo @ conta como essa pessoa).
 Clicar em **🗳️ Votar**. As telas aparecem **só para você** (mensagens efêmeras): uma pergunta por vez,
 um menu com os indicados, e no fim a revisão com o botão **Confirmar votos**. Dá para mudar até a votação fechar.
 

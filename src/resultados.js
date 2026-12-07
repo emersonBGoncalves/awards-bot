@@ -31,6 +31,28 @@ const mencoes = (lista) =>
     .map((x) => `<@${x.user_id}>`)
     .join(' ');
 
+const normal = (t) => t.trim().toLocaleLowerCase('pt-BR');
+
+/**
+ * Nome escrito à mão igual ao apelido de alguém escolhido pelo @ no mesmo Awards é a mesma pessoa:
+ * a linha ganha o user_id dela (para votar, somar prêmios e aparecer como menção).
+ */
+export function vincularPorNome(inds) {
+  const porNome = new Map();
+  for (const x of inds) if (x.user_id) porNome.set(normal(x.name), x.user_id);
+  return inds.map((x) => (x.user_id ? x : { ...x, user_id: porNome.get(normal(x.name)) ?? null }));
+}
+
+/** Quem pode votar: as contas (@) de todos os indicados que aparecem em alguma pergunta. */
+export function podemVotar(listas) {
+  return new Set([...listas.values()].flat().map((x) => x.user_id).filter(Boolean));
+}
+
+/** Indicados sem @ (não dá para saber quem são no Discord, então não votam), sem repetir. */
+export function semArroba(listas) {
+  return [...new Map([...listas.values()].flat().filter((x) => !x.user_id).map((x) => [normal(x.name), x.name])).values()];
+}
+
 /** Lista de indicados de cada pergunta: a lista própria, se tiver, senão a lista geral. */
 export function listasPorCategoria(cats, inds) {
   const gerais = inds.filter((x) => x.category_id == null);
