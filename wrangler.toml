@@ -1,0 +1,17 @@
+name = "awards-bot"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+# Chave PÚBLICA do app no Discord (Developer Portal > General Information). Não é segredo.
+DISCORD_PUBLIC_KEY = ""
+
+# Segredo (não fica aqui; configure com "npx wrangler secret put VOTER_SECRET"):
+#   VOTER_SECRET   texto aleatório usado para embaralhar o ID de quem vota
+# O token do bot NÃO vai para o Worker: ele só é usado uma vez, no PC, para registrar o comando.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "awards-bot"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

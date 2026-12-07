@@ -1,0 +1,18 @@
+{
+  "name": "awards-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot de Discord para o Awards do servidor: votação secreta e revelação dos prêmios ao vivo.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "banco:criar": "wrangler d1 migrations apply awards-bot --remote",
+    "comandos": "node --env-file=.env scripts/registrar-comandos.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "license": "MIT"
+}
