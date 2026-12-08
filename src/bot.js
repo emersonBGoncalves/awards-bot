@@ -1,5 +1,5 @@
 // Lógica do bot: recebe uma interação do Discord e devolve a resposta.
-import { T, R, mensagem, atualizar, modal, rotulo, campoTexto, campoDoModal, linha, botao, enviarEmOrdem, enviarNoCanal } from './discord.js';
+import { T, R, mensagem, atualizar, modal, rotulo, campoTexto, campoDoModal, linha, botao, enviarEmOrdem, enviarNoCanal, membrosDoServidor } from './discord.js';
 import * as db from './db.js';
 import {
   OURO, escapar, corta, apurar, melhorAmigo, empatesPendentes,
@@ -92,9 +92,26 @@ async function comando(i, env, ctx) {
     case 'abrir':
       return abrir(i, env, aw);
     case 'status': {
-      const { confirmados, pendentes } = await db.participacao(env.DB, aw.id, aw.round_no);
+      const [{ confirmados, pendentes }, conhecidos] = await Promise.all([
+        db.participacao(env.DB, aw.id, aw.round_no),
+        db.quemConfirmou(env.DB, aw.id, aw.round_no),
+      ]);
+      let quem = conhecidos;
+      let falha = null;
+      if (confirmados > quem.length) {
+        // Quem confirmou antes de existir a lista: descobre pelos membros do servidor.
+        const r = await recuperarQuemConfirmou(env, aw, quem);
+        if (r.ok) quem = quem.concat(r.novos);
+        else falha = r.status;
+      }
       const rodada = aw.round_no ? ` (desempate ${aw.round_no})` : '';
       let texto = `**${escapar(aw.name)}** · ${SITUACAO[aw.status]}${rodada}\n✅ **${confirmados}** ${confirmados === 1 ? 'pessoa confirmou' : 'pessoas confirmaram'} os votos`;
+      if (quem.length) texto += `:\n${quem.map((id) => `- <@${id}>`).join('\n')}`;
+      const semNome = confirmados - quem.length;
+      if (semNome > 0) {
+        if (falha === null) texto += `\n- e mais ${semNome} que ${semNome === 1 ? 'saiu' : 'saíram'} do servidor`;
+        else texto += `\nℹ️ Faltam os nomes de **${semNome}** que ${semNome === 1 ? 'confirmou' : 'confirmaram'} antes de a lista existir: ${semMembros(falha)}`;
+      }
       if (pendentes) texto += `\n⏳ **${pendentes}** ${pendentes === 1 ? 'começou e ainda não confirmou' : 'começaram e ainda não confirmaram'}`;
       return aviso(texto);
     }
@@ -182,6 +199,30 @@ function problemaNoCanal(status, canal) {
   if (status === 403 || status === 404)
     return `Não consigo escrever em <#${canal}>. Confira se o bot está no servidor e se pode ver o canal, enviar mensagens e inserir links lá.`;
   return `O Discord recusou a mensagem em <#${canal}> (erro ${status}).`;
+}
+
+/**
+ * Quem confirmou antes de existir a tabela participants só tem o HMAC guardado. Calcula o HMAC de cada
+ * membro do servidor e compara com as confirmações; guarda só "quem confirmou", nunca a ligação com os votos.
+ */
+async function recuperarQuemConfirmou(env, aw, conhecidos) {
+  const r = await membrosDoServidor(env.DISCORD_TOKEN, aw.guild_id);
+  if (!r.ok) return r;
+  const chaves = new Set(await db.chavesConfirmadas(env.DB, aw.id, aw.round_no));
+  const ja = new Set(conhecidos);
+  const novos = [];
+  for (const id of r.ids) {
+    if (ja.has(id)) continue;
+    if (chaves.has(await chaveEleitor(env.VOTER_SECRET, aw.id, id))) novos.push(id);
+  }
+  if (novos.length) await db.registrarQuemConfirmou(env.DB, aw.id, aw.round_no, novos);
+  return { ok: true, novos };
+}
+
+function semMembros(status) {
+  if (status === 0) return 'o bot está sem o token configurado.';
+  if (status === 403) return 'ligue o **Server Members Intent** no Discord Developer Portal (aba Bot) e rode o status de novo.';
+  return `o Discord não deixou ver os membros do servidor (erro ${status}).`;
 }
 
 /** Autocompletar do /awards apagar: os Awards do servidor, do mais novo para o mais antigo. */
@@ -354,7 +395,7 @@ async function votar(i, env, acao, partes) {
     case 'r':
       return atualizar(tela(cats.length));
     case 'ok':
-      await db.confirmar(env.DB, aw.id, rodada, eleitor);
+      await db.confirmar(env.DB, aw.id, rodada, eleitor, usuario(i).id);
       return atualizar(paginaConfirmado(tituloTela, cats, votos));
   }
   return erro('Botão desconhecido.');

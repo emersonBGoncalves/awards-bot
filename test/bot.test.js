@@ -157,6 +157,10 @@ test('votação completa: secreta, só conta quem confirmou, e o resultado sai n
   const status = await cmd('status');
   assert.match(status.data.content, /\*\*4\*\* pessoas confirmaram/);
   assert.match(status.data.content, /\*\*1\*\* começou e ainda não confirmou/);
+  // Lista quem confirmou (sem quem só começou), sem notificar ninguém.
+  for (const quem of ['ana', 'bia', 'caio', 'duda']) assert.match(status.data.content, new RegExp(`^- <@${quem}>$`, 'm'));
+  assert.doesNotMatch(status.data.content, /<@edu>/);
+  assert.deepEqual(status.data.allowed_mentions, { parse: [] });
 
   // O banco não guarda o ID de quem votou.
   const eleitores = (await env.DB.prepare('SELECT DISTINCT voter FROM votes').all()).results.map((r) => r.voter);
@@ -353,7 +357,7 @@ test('apagar deixa escolher qual Awards e só apaga depois do botão', async () 
   await clique('apagar:1', 'admin', undefined, ADMIN);
   const restam = (await env.DB.prepare('SELECT name FROM awards').all()).results.map((r) => r.name);
   assert.deepEqual(restam, ['Awards 2027']);
-  for (const t of ['votes', 'ballots', 'people'])
+  for (const t of ['votes', 'ballots', 'participants', 'people'])
     assert.equal((await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE award_id = 1`).first()).n, 0, `sobrou coisa em ${t}`);
 });
 
@@ -398,4 +402,39 @@ test('o Worker confere a assinatura do Discord', async () => {
 
   const falsa = assinatura.replace(/^./, (c) => (c === '0' ? '1' : '0'));
   assert.equal((await worker.fetch(pedido(falsa), envWorker, ctx)).status, 401);
+});
+
+test('status acha os nomes de quem confirmou antes de existir a lista, pelos membros do servidor', async () => {
+  await prepararAwards();
+  await votarTudo('ana', ['emerson', 'vitor', 'daniel']);
+  await votarTudo('bia', ['emerson', 'tioa', 'daniel']);
+  await votarTudo('caio', ['vitor', 'vitor', 'emerson']);
+  // Como era antes: só o HMAC guardado, sem o ID de quem confirmou. A Bia ficou registrada.
+  await env.DB.prepare("DELETE FROM participants WHERE user_id <> 'bia'").run();
+
+  // Sem o Server Members Intent, o Discord recusa e o status explica o que fazer.
+  env.DISCORD_TOKEN = 'token-do-bot';
+  globalThis.fetch = async () => new Response('{"message":"Missing Access"}', { status: 403 });
+  const sem = await cmd('status');
+  assert.match(sem.data.content, /^- <@bia>$/m);
+  assert.match(sem.data.content, /Faltam os nomes de \*\*2\*\*[\s\S]*Server Members Intent/);
+
+  const pedidos = [];
+  globalThis.fetch = async (url, init = {}) => {
+    pedidos.push({ url: String(url), auth: init.headers?.authorization });
+    const membros = ['ana', 'bia', 'caio', 'duda', 'robo'].map((id) => ({ user: { id, bot: id === 'robo' } }));
+    return new Response(JSON.stringify(membros), { status: 200 });
+  };
+  const st = await cmd('status');
+  assert.match(pedidos[0].url, /\/guilds\/g1\/members\?limit=1000/);
+  assert.equal(pedidos[0].auth, 'Bot token-do-bot');
+  for (const quem of ['ana', 'bia', 'caio']) assert.match(st.data.content, new RegExp(`^- <@${quem}>$`, 'm'));
+  assert.doesNotMatch(st.data.content, /duda|robo|Faltam|e mais/);
+
+  // Ficou guardado: o próximo status nem precisa perguntar ao Discord.
+  pedidos.length = 0;
+  await cmd('status');
+  assert.equal(pedidos.length, 0);
+  const guardados = (await env.DB.prepare('SELECT user_id FROM participants ORDER BY user_id').all()).results.map((r) => r.user_id);
+  assert.deepEqual(guardados, ['ana', 'bia', 'caio']);
 });

@@ -127,6 +127,29 @@ export async function enviarNoCanal(tokenBot, canalId, data) {
   return { ok: false, status: 429 };
 }
 
+/**
+ * IDs de todas as pessoas (sem bots) do servidor. Precisa do token do bot e do
+ * "Server Members Intent" ligado no Developer Portal; sem ele o Discord responde 403.
+ */
+export async function membrosDoServidor(tokenBot, guildId) {
+  if (!tokenBot) return { ok: false, status: 0 };
+  const ids = [];
+  let depois = '0';
+  for (;;) {
+    const r = await fetch(`${API}/guilds/${guildId}/members?limit=1000&after=${depois}`, {
+      headers: { authorization: `Bot ${tokenBot}` },
+    });
+    if (!r.ok) {
+      console.error('lista de membros falhou', r.status, await r.text().catch(() => ''));
+      return { ok: false, status: r.status };
+    }
+    const pagina = await r.json();
+    for (const m of pagina) if (!m.user?.bot) ids.push(m.user.id);
+    if (pagina.length < 1000) return { ok: true, ids };
+    depois = pagina[pagina.length - 1].user.id;
+  }
+}
+
 export async function enviarEmOrdem(appId, token, mensagens) {
   for (const m of mensagens) await followup(appId, token, m);
 }

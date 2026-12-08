@@ -17,7 +17,7 @@ e no fim o bot posta o resultado.
 | `/awards categorias` | Abre a lista de perguntas, uma por linha (até 25). Na primeira vez já vem um modelo pronto. |
 | `/awards ver` | Mostra as perguntas e quantos votaram. |
 | `/awards abrir` | Abre a votação e posta no canal o aviso para @here e o botão **🗳️ Votar**. |
-| `/awards status` | Quantas pessoas confirmaram (sem dizer quem nem em quem). |
+| `/awards status` | Quantas e quais pessoas já confirmaram os votos (sem dizer em quem votaram). |
 | `/awards encerrar canal:` | Fecha a votação (ou a rodada de desempate) e posta o resultado final. Com empate, pergunta antes: **⚖️ Desempatar** (nova votação só entre os empatados) ou **📜 Postar o resultado assim mesmo**. O `canal:` opcional é onde o resultado sai (padrão: o canal do comando). |
 | `/awards desempate` | Abre o desempate pelo comando, igual ao botão **⚖️ Desempatar** (se a mensagem do encerrar se perder). O aviso do desempate também chama o @here. |
 | `/awards apagar` | Apaga o Awards atual (pede confirmação). |
@@ -47,6 +47,9 @@ As menções (@) não notificam ninguém.
 
 O banco não guarda o ID de quem votou: guarda um **HMAC-SHA256** do ID com um segredo (`VOTER_SECRET`),
 diferente para cada Awards. Isso basta para impedir voto duplo sem deixar "quem votou em quem" legível no banco.
+Para o `/awards status`, o ID de quem confirmou fica numa tabela à parte (`participants`), sem ligação com os votos.
+Quem confirmou antes de essa tabela existir é descoberto pelo próprio status: o bot calcula o HMAC de cada membro
+do servidor e compara com as confirmações (precisa do **Server Members Intent** ligado no Developer Portal, aba Bot).
 Quem tiver ao mesmo tempo o segredo e acesso ao banco conseguiria, em tese, recalcular; entre amigos, é mais do que suficiente.
 
 ## Instalação

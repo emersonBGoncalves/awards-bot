@@ -69,8 +69,24 @@ export const salvarVoto = (DB, id, rodada, eleitor, categoria, alvo, nome) =>
 export const pessoas = async (DB, id) =>
   new Map((await DB.prepare('SELECT user_id, name FROM people WHERE award_id = ?').bind(id).all()).results.map((r) => [r.user_id, r.name]));
 
-export const confirmar = (DB, id, rodada, eleitor) =>
-  DB.prepare('INSERT OR IGNORE INTO ballots (award_id, round_no, voter) VALUES (?, ?, ?)').bind(id, rodada, eleitor).run();
+/** Confirma os votos. O ID de quem confirmou vai para outra tabela, sem o HMAC: diz quem votou, não em quem. */
+export const confirmar = (DB, id, rodada, eleitor, usuario) =>
+  DB.batch([
+    DB.prepare('INSERT OR IGNORE INTO ballots (award_id, round_no, voter) VALUES (?, ?, ?)').bind(id, rodada, eleitor),
+    DB.prepare('INSERT OR IGNORE INTO participants (award_id, round_no, user_id) VALUES (?, ?, ?)').bind(id, rodada, usuario),
+  ]);
+
+/** IDs do Discord de quem já confirmou os votos numa rodada. */
+export const quemConfirmou = async (DB, id, rodada = 0) =>
+  (await DB.prepare('SELECT user_id FROM participants WHERE award_id = ? AND round_no = ?').bind(id, rodada).all()).results.map((r) => r.user_id);
+
+/** Guarda quem confirmou antes de existir a tabela participants (descoberto pelo status). */
+export const registrarQuemConfirmou = (DB, id, rodada, ids) =>
+  DB.batch(ids.map((u) => DB.prepare('INSERT OR IGNORE INTO participants (award_id, round_no, user_id) VALUES (?, ?, ?)').bind(id, rodada, u)));
+
+/** HMACs de quem confirmou numa rodada (só para achar os nomes de quem confirmou antes da lista existir). */
+export const chavesConfirmadas = async (DB, id, rodada = 0) =>
+  (await DB.prepare('SELECT voter FROM ballots WHERE award_id = ? AND round_no = ?').bind(id, rodada).all()).results.map((r) => r.voter);
 
 export const confirmou = async (DB, id, rodada, eleitor) =>
   !!(await DB.prepare('SELECT 1 AS ok FROM ballots WHERE award_id = ? AND round_no = ? AND voter = ?').bind(id, rodada, eleitor).first());
@@ -134,7 +150,7 @@ export const abrirDesempate = (DB, id, rodada, itens) =>
 
 export const apagar = (DB, id) =>
   DB.batch([
-    ...['votes', 'ballots', 'categories', 'nominees', 'runoffs', 'people'].map((t) =>
+    ...['votes', 'ballots', 'participants', 'categories', 'nominees', 'runoffs', 'people'].map((t) =>
       DB.prepare(`DELETE FROM ${t} WHERE award_id = ?`).bind(id),
     ),
     DB.prepare('DELETE FROM awards WHERE id = ?').bind(id),
