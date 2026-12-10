@@ -105,7 +105,7 @@ export async function followup(appId, token, data) {
 
 /**
  * Posta uma mensagem num canal qualquer do servidor, em nome do bot (precisa do token do bot).
- * Devolve { ok, status } para dar um aviso claro quando faltar permissão.
+ * Devolve { ok, status, id } para dar um aviso claro quando faltar permissão (id = da mensagem postada).
  */
 export async function enviarNoCanal(tokenBot, canalId, data) {
   if (!tokenBot) return { ok: false, status: 0 };
@@ -115,13 +115,65 @@ export async function enviarNoCanal(tokenBot, canalId, data) {
       headers: { authorization: `Bot ${tokenBot}`, 'content-type': 'application/json' },
       body: JSON.stringify({ allowed_mentions: SEM_MENCOES, ...data }),
     });
-    if (r.ok) return { ok: true, status: r.status };
+    if (r.ok) return { ok: true, status: r.status, id: (await r.json().catch(() => ({}))).id };
     if (r.status === 429) {
       const info = await r.json().catch(() => ({}));
       await espera(Math.ceil((info.retry_after ?? 1) * 1000) + 100);
       continue;
     }
     console.error('envio ao canal falhou', r.status, await r.text().catch(() => ''));
+    return { ok: false, status: r.status };
+  }
+  return { ok: false, status: 429 };
+}
+
+/**
+ * Posta uma mensagem com um arquivo anexado (ex.: a imagem da chave do torneio), em nome do bot.
+ * arquivo = { nome, dados (Blob ou bytes), tipo }.
+ */
+export async function enviarArquivoNoCanal(tokenBot, canalId, data, arquivo) {
+  if (!tokenBot) return { ok: false, status: 0 };
+  const blob = arquivo.dados instanceof Blob ? arquivo.dados : new Blob([arquivo.dados], { type: arquivo.tipo });
+  for (let tentativa = 0; tentativa < 5; tentativa++) {
+    const corpo = new FormData();
+    corpo.append(
+      'payload_json',
+      JSON.stringify({ allowed_mentions: SEM_MENCOES, ...data, attachments: [{ id: 0, filename: arquivo.nome }] }),
+    );
+    corpo.append('files[0]', blob, arquivo.nome);
+    const r = await fetch(`${API}/channels/${canalId}/messages`, {
+      method: 'POST',
+      headers: { authorization: `Bot ${tokenBot}` },
+      body: corpo,
+    });
+    if (r.ok) return { ok: true, status: r.status, id: (await r.json().catch(() => ({}))).id };
+    if (r.status === 429) {
+      const info = await r.json().catch(() => ({}));
+      await espera(Math.ceil((info.retry_after ?? 1) * 1000) + 100);
+      continue;
+    }
+    console.error('envio de arquivo ao canal falhou', r.status, await r.text().catch(() => ''));
+    return { ok: false, status: r.status };
+  }
+  return { ok: false, status: 429 };
+}
+
+/** Edita uma mensagem que o bot postou num canal (ex.: tirar os botões de votação quando o lote fecha). */
+export async function editarNoCanal(tokenBot, canalId, mensagemId, data) {
+  if (!tokenBot) return { ok: false, status: 0 };
+  for (let tentativa = 0; tentativa < 5; tentativa++) {
+    const r = await fetch(`${API}/channels/${canalId}/messages/${mensagemId}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bot ${tokenBot}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ allowed_mentions: SEM_MENCOES, ...data }),
+    });
+    if (r.ok) return { ok: true, status: r.status };
+    if (r.status === 429) {
+      const info = await r.json().catch(() => ({}));
+      await espera(Math.ceil((info.retry_after ?? 1) * 1000) + 100);
+      continue;
+    }
+    console.error('edição no canal falhou', r.status, await r.text().catch(() => ''));
     return { ok: false, status: r.status };
   }
   return { ok: false, status: 429 };

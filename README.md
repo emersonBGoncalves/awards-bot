@@ -4,6 +4,9 @@ Bot de Discord para o **Awards do servidor**: aquela votação de fim de ano com
 *"Amigo" mais animado do ano*, em que cada pessoa escolhe 1 pessoa do servidor (pelo @) por pergunta, com **voto secreto**,
 e no fim o bot posta o resultado.
 
+Também faz **torneios mata-mata** (`/tournament`): cadastra os participantes, sorteia a chave e vota os confrontos
+em lotes, com a chave atualizada em imagem a cada lote.
+
 - Roda de graça na **Cloudflare** (Workers + banco D1). Fica no ar o tempo todo, sem PC ligado.
 - Não usa biblioteca nem conexão permanente com o Discord: cada clique chega por HTTP e é respondido na hora.
 
@@ -52,6 +55,35 @@ Quem confirmou antes de essa tabela existir é descoberto pelo próprio status: 
 do servidor e compara com as confirmações (precisa do **Server Members Intent** ligado no Developer Portal, aba Bot).
 Quem tiver ao mesmo tempo o segredo e acesso ao banco conseguiria, em tese, recalcular; entre amigos, é mais do que suficiente.
 
+## Torneio (`/tournament`)
+
+Um torneio mata-mata com votação: dá para fazer de jogos, filmes, comidas, o que for. Um torneio ativo por vez em cada servidor.
+
+| Comando | O que faz |
+| --- | --- |
+| `/tournament criar nome:` | Cria o torneio (rascunho). O nome é obrigatório. |
+| `/tournament adicionar` | Abre um formulário para pôr participantes, **um por linha** (numeração e marcadores são ignorados; repetidos também). Pode usar várias vezes. Até 128. |
+| `/tournament remover participante:` | Tira alguém da lista (o nome aparece ao digitar). Só antes de iniciar. |
+| `/tournament participantes` | Mostra a lista e quantas fases a chave vai ter. |
+| `/tournament iniciar confrontos: horas:` | Sorteia a chave e abre a votação **no canal do comando**. `confrontos` = quantos confrontos votar por vez; `horas` = quanto tempo cada lote fica aberto (aceita fração, como `0.5`). |
+| `/tournament chave` | Posta a chave atualizada no canal. |
+| `/tournament fechar` | Fecha agora o lote aberto, sem esperar o prazo. |
+| `/tournament apagar` | Apaga o torneio (pede confirmação). |
+
+**Como anda:**
+
+- **Sorteio:** a 1ª fase é sorteada no `iniciar`. Se a quantidade não for 4, 8, 16, 32..., alguns passam direto para a 2ª fase (também sorteados, espalhados pela chave).
+- **Lotes:** cada lote tem até `confrontos` confrontos, **só da fase atual**: na semifinal, o lote tem só as semis, mesmo que o número seja maior.
+- **Voto:** em cada confronto há um botão para cada lado. O voto é secreto (fica só o HMAC de quem votou), aparece só para quem votou e dá para trocar até o lote fechar. O placar só sai quando o lote fecha.
+- **Fechamento:** o lote fecha sozinho no prazo (um cron da Cloudflare confere a cada minuto). As mensagens de votação perdem os botões e mostram o placar, sai um resumo do lote, a chave atualizada e o próximo lote (com @here).
+- **Empate:** o bot chama quem organiza, que escolhe nos botões: **🔁 Revotar** (o confronto volta no próximo lote) ou qual dos dois passa.
+- **Fim:** quando a final é decidida, o bot anuncia o campeão (@here) com a chave completa.
+
+**A chave em imagem:** fundo escuro, os dois lados se encontrando na final, verde para quem passou, amarelo para empate,
+roxo para o que está em votação e, no fim, o caminho do campeão em dourado. Quem tira a foto da página é o
+**Browser Run** da Cloudflare (grátis: 10 minutos por dia, uma foto a cada 10 segundos; cada foto gasta uns 2 segundos).
+Sem o token dele, ou se o limite do dia acabar, a chave sai em **texto colorido** (bloco `ansi`, partes de 16 participantes).
+
 ## Instalação
 
 Precisa de Node 22+ e de contas gratuitas no Discord Developer Portal e na Cloudflare.
@@ -65,15 +97,18 @@ Precisa de Node 22+ e de contas gratuitas no Discord Developer Portal e na Cloud
    npm run banco:criar                    # cria as tabelas
    npx wrangler secret put VOTER_SECRET   # cole um texto aleatório longo
    npx wrangler secret put DISCORD_TOKEN  # token do bot (aba Bot > Reset Token)
+   # Opcional, para a chave do /tournament em imagem (sem eles, sai em texto):
+   npx wrangler secret put CLOUDFLARE_ACCOUNT_ID     # o Account ID da conta (npx wrangler whoami)
+   npx wrangler secret put CLOUDFLARE_BROWSER_TOKEN  # token de API só com a permissão "Browser Run: Edit"
    ```
    Ponha a *Public Key* em `DISCORD_PUBLIC_KEY` no `wrangler.toml` e publique com `npm run deploy`.
 3. **Ligar os dois:** no portal do Discord, em *General Information > Interactions Endpoint URL*, cole o endereço
    do Worker (`https://awards-bot.<sua-conta>.workers.dev`).
-4. **Registrar o comando:** copie `.env.example` para `.env`, preencha `DISCORD_APP_ID` e `DISCORD_TOKEN`
+4. **Registrar os comandos:** copie `.env.example` para `.env`, preencha `DISCORD_APP_ID` e `DISCORD_TOKEN`
    e rode `npm run comandos`. O `.env` não vai para o GitHub.
 5. **Convidar para o servidor:** use o link
-   `https://discord.com/oauth2/authorize?client_id=SEU_APP_ID&scope=bot+applications.commands&permissions=19456`
-   (ver canais, enviar mensagens e inserir links: é o que o bot precisa para postar no canal de destino).
+   `https://discord.com/oauth2/authorize?client_id=SEU_APP_ID&scope=bot+applications.commands&permissions=52224`
+   (ver canais, enviar mensagens, inserir links e anexar arquivos: é o que o bot precisa para postar no canal de destino e a imagem da chave).
 
 ## Desenvolvimento
 

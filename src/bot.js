@@ -7,27 +7,13 @@ import {
 } from './resultados.js';
 import { paginaVoto, paginaRevisao, paginaConfirmado, primeiraSemVoto } from './votacao.js';
 import { CATEGORIAS_MODELO, PREMIO_FINAL_PADRAO } from './modelo.js';
+import { erro, aviso, usuario, organizador, chaveEleitor } from './comum.js';
+import { comandoTorneio, autocompletarTorneio, componenteTorneio, modalTorneio } from './torneio.js';
+
+export { chaveEleitor };
 
 const MAX_CATEGORIAS = 25; // limite de opções de um menu do Discord
 const SITUACAO = { rascunho: '📝 Rascunho', aberto: '🗳️ Votação aberta', encerrado: '🔒 Encerrado' };
-
-const erro = (texto) => mensagem({ content: `⚠️ ${texto}` }, { efemera: true });
-const aviso = (texto) => mensagem({ content: texto }, { efemera: true });
-const usuario = (i) => i.member?.user ?? i.user;
-
-function organizador(i, aw) {
-  const p = BigInt(i.member?.permissions ?? 0);
-  return (p & 0x20n) !== 0n || (p & 0x8n) !== 0n || usuario(i)?.id === aw?.created_by;
-}
-
-/** Identificador do eleitor guardado no banco: HMAC do ID do Discord, diferente a cada Awards. */
-export async function chaveEleitor(segredo, awardId, userId) {
-  if (!segredo) throw new Error('O segredo VOTER_SECRET não foi configurado no servidor do bot.');
-  const enc = new TextEncoder();
-  const chave = await crypto.subtle.importKey('raw', enc.encode(segredo), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const assinatura = await crypto.subtle.sign('HMAC', chave, enc.encode(`${awardId}:${userId}`));
-  return [...new Uint8Array(assinatura)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 /** Ano no horário de Brasília (o Awards de dezembro é do ano que está acabando). */
 export const anoAtual = (agora = new Date()) => new Date(agora.getTime() - 3 * 3600 * 1000).getUTCFullYear();
@@ -35,10 +21,10 @@ export const anoAtual = (agora = new Date()) => new Date(agora.getTime() - 3 * 3
 export async function tratar(i, env, ctx) {
   if (i.type === T.PING) return { type: R.PONG };
   if (!i.guild_id) return erro('Use o bot dentro de um servidor.');
-  if (i.type === T.COMANDO) return comando(i, env, ctx);
-  if (i.type === T.AUTOCOMPLETE) return sugerirAwards(i, env);
+  if (i.type === T.COMANDO) return i.data?.name === 'tournament' ? comandoTorneio(i, env, ctx) : comando(i, env, ctx);
+  if (i.type === T.AUTOCOMPLETE) return i.data?.name === 'tournament' ? autocompletarTorneio(i, env) : sugerirAwards(i, env);
   if (i.type === T.COMPONENTE) return componente(i, env, ctx);
-  if (i.type === T.MODAL) return modalEnviado(i, env);
+  if (i.type === T.MODAL) return i.data.custom_id.startsWith('tm:') ? modalTorneio(i, env) : modalEnviado(i, env);
   return erro('Não entendi essa interação.');
 }
 
@@ -311,6 +297,7 @@ async function modalEnviado(i, env) {
 async function componente(i, env, ctx) {
   const partes = i.data.custom_id.split(':');
   const acao = partes[0];
+  if (acao.startsWith('t')) return componenteTorneio(i, env, ctx, partes);
   if (acao === 'fim') return decidirEmpate(i, env, ctx, partes[1], Number(partes[2]));
   if (acao === 'apagar') {
     const aw = await db.awardPorId(env.DB, Number(partes[1]));

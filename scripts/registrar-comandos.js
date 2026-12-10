@@ -1,4 +1,4 @@
-// Registra (ou atualiza) o comando /awards no Discord. Rode uma vez, e de novo se mudar src/comandos.js:
+// Registra (ou atualiza) os comandos /awards e /tournament no Discord. Rode uma vez, e de novo se mudar src/comandos.js:
 //   npm run comandos
 // Lê DISCORD_APP_ID e DISCORD_TOKEN do arquivo .env (que não vai para o GitHub).
 import { COMANDOS } from '../src/comandos.js';

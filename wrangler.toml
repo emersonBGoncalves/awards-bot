@@ -8,10 +8,17 @@ DISCORD_PUBLIC_KEY = "059df2869d71dcc93166ecc80175a975a8c6160c5871a19ae3d44d9541
 
 # Segredos (não ficam aqui; configure com "npx wrangler secret put NOME"):
 #   VOTER_SECRET   texto aleatório usado para embaralhar o ID de quem vota
-#   DISCORD_TOKEN  token do bot, para postar no canal de destino escolhido no /awards encerrar
+#   DISCORD_TOKEN  token do bot, para postar no canal de destino escolhido no /awards encerrar e no /tournament
+#   CLOUDFLARE_BROWSER_TOKEN  token da Cloudflare só com "Browser Run: Edit", para a imagem da chave do /tournament
+#   CLOUDFLARE_ACCOUNT_ID     ID da conta da Cloudflare (o do Browser Run)
+# Sem os dois últimos, a chave do torneio sai em texto colorido em vez de imagem.
 
 [[d1_databases]]
 binding = "DB"
 database_name = "awards-bot"
 database_id = "95505049-0dd8-4363-bf08-06bf88f2a97e"
 migrations_dir = "migrations"
+
+# Fecha os lotes do /tournament que passaram do prazo (a cada minuto).
+[triggers]
+crons = ["* * * * *"]
