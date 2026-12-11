@@ -125,6 +125,32 @@ export const quantosVotaram = async (DB, lote) =>
       .first()
   ).n;
 
+/** Votos de uma pessoa (pelo HMAC) nos confrontos do lote, na tentativa atual: Map(id → 'a' | 'b'). */
+export async function votosDoEleitorNoLote(DB, lote, eleitor) {
+  const { results } = await DB.prepare(
+    `SELECT v.match_id, v.choice FROM tournament_votes v
+       JOIN tournament_matches m ON m.id = v.match_id AND m.attempt = v.attempt
+      WHERE m.batch_id = ? AND v.voter = ?`,
+  )
+    .bind(lote, eleitor)
+    .all();
+  return new Map(results.map((r) => [r.match_id, r.choice]));
+}
+
+/** Quantas pessoas diferentes votaram em pelo menos um destes confrontos (tentativa atual de cada). */
+export async function quantosVotaramEm(DB, ids) {
+  if (!ids.length) return 0;
+  return (
+    await DB.prepare(
+      `SELECT COUNT(DISTINCT v.voter) AS n FROM tournament_votes v
+         JOIN tournament_matches m ON m.id = v.match_id AND m.attempt = v.attempt
+        WHERE m.id IN (${ids.map(() => '?').join(', ')})`,
+    )
+      .bind(...ids)
+      .first()
+  ).n;
+}
+
 /** Comandos que levam o vencedor de um confronto para o confronto seguinte (e o deixam pronto, se já tiver os dois). */
 export function levarAdiante(DB, t, partida, vencedor) {
   const prox = { round: partida.round + 1, slot: Math.floor(partida.slot / 2) };

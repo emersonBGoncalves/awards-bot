@@ -181,10 +181,25 @@ test('torneio completo: lotes por fase, voto secreto, empate decidido por quem o
 
   // Voto secreto: guarda o HMAC, nunca o ID; dá para trocar o voto.
   let [a, b] = botoesDeVoto(lote[0])[0];
+  assert.match(lote[0].corpo.embeds[0].description, /👥 Ninguém votou ainda\./);
+  discord = [];
   let r = await clique(a.custom_id, 'ana');
+  // Painel só de quem votou, com o voto em verde; a mensagem pública ganha o contador.
+  assert.equal(r.type, 4);
   assert.equal(r.data.flags, 64);
-  assert.match(r.data.content, new RegExp(`Seu voto: \\*\\*${a.label}\\*\\* \\(contra ${b.label}\\)`));
-  await clique(b.custom_id, 'ana');
+  assert.match(r.data.embeds[0].description, new RegExp(`\\*\\*1\\.\\*\\* ✅ \\*\\*${a.label}\\*\\* x ${b.label}`));
+  assert.match(r.data.embeds[0].description, /Você votou em todos estes/);
+  let [pa, pb] = r.data.components[0].components.slice(1);
+  assert.deepEqual([pa.label, pa.style, pb.label, pb.style], [`✅ ${a.label}`, 3, b.label, 2]);
+  await esperar();
+  const contador = discord.find((d) => d.metodo === 'PATCH' && d.url.endsWith(`/messages/${JSON.parse(rodar('SELECT messages FROM tournament_batches')[0].messages)[0].id}`));
+  assert.match(contador.corpo.embeds[0].description, /👥 1 pessoa já votou aqui\./);
+  assert.equal(contador.corpo.components, undefined, 'a edição não mexe nos botões');
+  // Trocar o voto pelo próprio painel: ele se atualiza no lugar (sem abrir outro).
+  r = await tratar({ ...base('ana', '0'), type: 3, data: { custom_id: pb.custom_id }, message: { flags: 64 } }, env, ctx);
+  assert.equal(r.type, 7);
+  assert.match(r.data.embeds[0].description, new RegExp(`${a.label} x \\*\\*${b.label}\\*\\* ✅`));
+  await esperar();
   await clique(b.custom_id, 'bia');
   await clique(a.custom_id, 'caio');
   const votos = rodar('SELECT voter, choice FROM tournament_votes');
