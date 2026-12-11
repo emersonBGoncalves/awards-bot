@@ -2,7 +2,7 @@
 // Fluxo: criar → adicionar/remover/participantes → iniciar (sorteia a chave e abre o 1º lote) →
 // cada lote fecha sozinho no prazo (cron a cada minuto, em verificarPrazos) ou com /tournament fechar →
 // empate: quem organiza escolhe revotar ou quem passa → ... → campeão.
-import { R, mensagem, atualizar, modal, rotulo, campoTexto, campoDoModal, linha, botao, followup, enviarNoCanal, enviarArquivoNoCanal, editarNoCanal } from './discord.js';
+import { R, mensagem, atualizar, modal, rotulo, campoTexto, campoDoModal, linha, botao, menu, followup, enviarNoCanal, enviarArquivoNoCanal, editarNoCanal } from './discord.js';
 import * as db from './torneio-db.js';
 import { escapar, corta } from './resultados.js';
 import { erro, aviso, usuario, organizador, chaveEleitor } from './comum.js';
@@ -10,7 +10,7 @@ import { htmlChave, gerarImagem, textoChave, nomeFase } from './chave.js';
 
 export const MIN_PARTICIPANTES = 2;
 export const MAX_PARTICIPANTES = 128;
-const POR_MENSAGEM = 5; // o Discord aceita até 5 linhas de botões por mensagem
+const POR_MENSAGEM = 20; // confrontos listados por mensagem de votação (o texto do cartão tem limite)
 const ROXO = 0xa78bfa;
 const VERDE = 0x00e676;
 const AMARELO = 0xffc400;
@@ -297,7 +297,7 @@ export async function autocompletarTorneio(i, env) {
 
 export async function componenteTorneio(i, env, ctx, partes) {
   const [acao] = partes;
-  if (acao === 'tv') return votar(i, env, ctx, partes);
+  if (['tvotar', 'tv', 'tvn', 'tvr', 'tvi'].includes(acao)) return cedula(i, env, ctx, partes);
   if (acao === 'te') return decidirEmpate(i, env, ctx, Number(partes[1]), partes[2]);
   if (acao === 'tapagar') {
     const t = await db.torneioPorId(env.DB, Number(partes[1]));
@@ -309,77 +309,151 @@ export async function componenteTorneio(i, env, ctx, partes) {
   return erro('Botão desconhecido.');
 }
 
-async function votar(i, env, ctx, [, idTexto, tentativaTexto, lado]) {
-  const m = await db.partidaPorId(env.DB, Number(idTexto));
-  const t = m && (await db.torneioPorId(env.DB, m.tournament_id));
-  if (!t || t.guild_id !== i.guild_id) return erro('Esse confronto não existe mais.');
-  if (lado !== 'a' && lado !== 'b') return erro('Botão desconhecido.');
-  if (m.status !== 'votando' || m.attempt !== Number(tentativaTexto)) return erro('🔒 A votação desse confronto já fechou.');
-  const lote = await db.lotePorId(env.DB, m.batch_id);
-  if (!lote || lote.status !== 'aberto' || lote.closes_at <= Date.now())
-    return erro('🔒 Esse lote já fechou; o resultado sai em instantes.');
-  const eleitor = await chaveEleitor(env.VOTER_SECRET, `t${t.id}`, usuario(i).id);
-  await db.votar(env.DB, m.id, m.attempt, eleitor, lado);
+/**
+ * Cédula do lote, só de quem votou (mensagens efêmeras), como no /awards: um confronto por vez, com o voto em verde.
+ *   tvotar:lote          botão 🗳️ Votar da mensagem do canal (abre a cédula)
+ *   tv:confronto:tentativa:lado:k   voto no confronto k (e vai para o próximo sem voto)
+ *   tvn:lote:k           ir para o confronto k        tvr:lote   revisão        tvi:lote   menu "ir para"
+ */
+async function cedula(i, env, ctx, [acao, idTexto, ...resto]) {
+  const daCedula = acao !== 'tvotar'; // os outros botões estão na própria cédula, que é atualizada no lugar
+  const fechado = (texto) => (daCedula ? atualizar({ content: texto, embeds: [], components: [] }) : erro(texto));
+  let lote;
+  let m = null;
+  if (acao === 'tv') {
+    m = await db.partidaPorId(env.DB, Number(idTexto));
+    if (!m) return fechado('Esse confronto não existe mais.');
+    if (m.status !== 'votando' || m.attempt !== Number(resto[0])) return fechado('🔒 A votação desse confronto já fechou.');
+    lote = await db.lotePorId(env.DB, m.batch_id);
+  } else lote = await db.lotePorId(env.DB, Number(idTexto));
+  const t = lote && (await db.torneioPorId(env.DB, lote.tournament_id));
+  if (!t || t.guild_id !== i.guild_id) return fechado('Esse lote não existe mais.');
+  if (lote.status !== 'aberto' || lote.closes_at <= Date.now()) return fechado('🔒 Esse lote já fechou; o resultado sai no canal em instantes.');
 
-  // O grupo de confrontos da mesma mensagem de votação (até 5), na mesma ordem e numeração dela.
-  const mensagens = JSON.parse(lote.messages ?? '[]');
-  const g = Math.max(0, mensagens.findIndex((x) => x.matches.includes(m.id)));
-  const ids = mensagens[g]?.matches ?? [m.id];
+  const eleitor = await chaveEleitor(env.VOTER_SECRET, `t${t.id}`, usuario(i).id);
+  if (m) {
+    const lado = resto[1];
+    if (lado !== 'a' && lado !== 'b') return erro('Botão desconhecido.');
+    await db.votar(env.DB, m.id, m.attempt, eleitor, lado);
+  }
   const [doLote, meus, nomes] = await Promise.all([
     db.partidasDoLote(env.DB, lote.id),
     db.votosDoEleitorNoLote(env.DB, lote.id, eleitor),
     nomesDoTorneio(env.DB, t.id),
   ]);
-  const grupo = ids.map((id) => doLote.find((x) => x.id === id)).filter(Boolean);
-  if (mensagens[g]?.id) ctx.waitUntil(atualizarContador(env, t, lote, grupo, g, mensagens.length, nomes, mensagens[g].id));
+  const ordem = JSON.parse(lote.messages ?? '[]').flatMap((x) => x.matches);
+  const confrontos = [...ordem.map((id) => doLote.find((x) => x.id === id)).filter(Boolean), ...doLote.filter((x) => !ordem.includes(x.id))]
+    .filter((x) => x.status === 'votando');
+  if (m) ctx.waitUntil(atualizarContador(env, t, lote, nomes));
 
-  const painel = painelDoEleitor(t, lote, grupo, g, nomes, meus);
-  // Clique no próprio painel (efêmero): ele se atualiza. Clique na mensagem pública: abre um painel novo.
-  return (Number(i.message?.flags ?? 0) & 64) !== 0 ? atualizar(painel) : mensagem(painel, { efemera: true });
+  const semVoto = (de) => {
+    const k = confrontos.findIndex((x, j) => j >= de && !meus.has(x.id));
+    return k >= 0 ? k : confrontos.findIndex((x) => !meus.has(x.id));
+  };
+  let tela;
+  if (acao === 'tvotar') tela = semVoto(0);
+  else if (acao === 'tv') tela = semVoto(Number(resto[2]) + 1);
+  else if (acao === 'tvn') tela = Number(resto[0]);
+  else if (acao === 'tvi') tela = Number(i.data.values?.[0]);
+  else tela = -1;
+  const dados =
+    Number.isInteger(tela) && tela >= 0 && tela < confrontos.length
+      ? telaConfronto(t, lote, confrontos, tela, nomes, meus)
+      : telaRevisao(t, lote, confrontos, nomes, meus);
+  return daCedula ? atualizar(dados) : mensagem(dados, { efemera: true });
 }
 
-/** Painel só de quem votou: os mesmos confrontos da mensagem, com o voto da pessoa em verde. */
-function painelDoEleitor(t, lote, grupo, g, nomes, meus) {
-  const fecha = segundos(lote.closes_at);
-  const numero = (j) => g * POR_MENSAGEM + j + 1;
-  const linhas = grupo.map((m, j) => {
+const rodapeCedula = (lote) =>
+  `🔒 Só você vê esta cédula, e o voto é secreto. Dá para trocar até o lote fechar, <t:${segundos(lote.closes_at)}:R>.`;
+
+/** Um confronto da cédula: os dois lados como botões (o seu voto em verde), anterior/próximo e a revisão. */
+function telaConfronto(t, lote, confrontos, k, nomes, meus) {
+  const m = confrontos[k];
+  const a = nomes.get(m.a_entry);
+  const b = nomes.get(m.b_entry);
+  const voto = meus.get(m.id);
+  const lado = (x, nome) => botao(corta(voto === x ? `✅ ${nome}` : nome, 80), `tv:${m.id}:${m.attempt}:${x}:${k}`, voto === x ? 3 : voto ? 2 : 1);
+  const faltam = confrontos.filter((x) => !meus.has(x.id)).length;
+  return {
+    embeds: [
+      {
+        color: voto ? VERDE : ROXO,
+        title: corta(`🗳️ ${t.name} · ${nomeFase(t.size, lote.round)} · lote ${lote.number}`, 256),
+        description:
+          `**Confronto ${k + 1} de ${confrontos.length}**${m.attempt ? ' · 🔁 revotação' : ''}\n\n` +
+          `## ${escapar(a)} ⚔️ ${escapar(b)}\n` +
+          (voto ? `✅ Seu voto: **${escapar(voto === 'a' ? a : b)}**` : 'Clique em quem você quer que passe.') +
+          `\n\n${faltam ? `Falta${faltam === 1 ? '' : 'm'} ${plural(faltam, 'confronto', 'confrontos')} sem voto.` : '✅ Você já votou em todos os confrontos do lote.'}\n` +
+          rodapeCedula(lote),
+      },
+    ],
+    components: [
+      linha(lado('a', a), lado('b', b)),
+      linha(
+        botao('◀ Anterior', `tvn:${lote.id}:${k - 1}`, 2, k === 0),
+        botao('Próximo ▶', `tvn:${lote.id}:${k + 1}`, 2, k === confrontos.length - 1),
+        botao('📋 Revisão', `tvr:${lote.id}`, 2),
+      ),
+    ],
+  };
+}
+
+/** Revisão da cédula: todos os confrontos do lote com o voto de cada um, e um menu para ir a qualquer um. */
+function telaRevisao(t, lote, confrontos, nomes, meus) {
+  const linhas = confrontos.map((m, k) => {
     const a = escapar(nomes.get(m.a_entry));
     const b = escapar(nomes.get(m.b_entry));
     const voto = meus.get(m.id);
-    if (voto === 'a') return `**${numero(j)}.** ✅ **${a}** x ${b}`;
-    if (voto === 'b') return `**${numero(j)}.** ${a} x **${b}** ✅`;
-    return `**${numero(j)}.** ${a} x ${b} · *sem voto ainda*`;
+    if (voto === 'a') return `**${k + 1}.** ✅ **${a}** x ${b}`;
+    if (voto === 'b') return `**${k + 1}.** ${a} x **${b}** ✅`;
+    return `**${k + 1}.** ${a} x ${b} · *sem voto*`;
   });
-  const faltam = grupo.filter((m) => !meus.has(m.id)).length;
+  const faltam = confrontos.filter((x) => !meus.has(x.id)).length;
+  const componentes = [];
+  if (confrontos.length > 1)
+    componentes.push(
+      linha(
+        menu(
+          `tvi:${lote.id}`,
+          'Ir para um confronto…',
+          confrontos.slice(0, 25).map((m, k) => ({
+            label: corta(`${k + 1}. ${nomes.get(m.a_entry)} x ${nomes.get(m.b_entry)}`, 100),
+            value: String(k),
+            ...(meus.has(m.id) ? { description: corta(`Seu voto: ${nomes.get(meus.get(m.id) === 'a' ? m.a_entry : m.b_entry)}`, 100) } : {}),
+          })),
+        ),
+      ),
+    );
+  if (faltam) componentes.push(linha(botao('🗳️ Votar nos que faltam', `tvn:${lote.id}:${confrontos.findIndex((x) => !meus.has(x.id))}`, 1)));
   return {
     embeds: [
       {
         color: faltam ? ROXO : VERDE,
-        title: corta(`🗳️ Seus votos · ${nomeFase(t.size, lote.round)} · lote ${lote.number}`, 256),
-        description:
+        title: corta(`📋 Seus votos · ${nomeFase(t.size, lote.round)} · lote ${lote.number}`, 256),
+        description: corta(
           linhas.join('\n') +
-          (faltam ? `\n\nFalta ${plural(faltam, 'confronto', 'confrontos')} aqui.` : '\n\n✅ Você votou em todos estes.') +
-          `\n🔒 Só você vê este painel. Dá para trocar clicando no outro lado até fechar, <t:${fecha}:R>.`,
+            `\n\n${faltam ? `Falta${faltam === 1 ? '' : 'm'} ${plural(faltam, 'confronto', 'confrontos')} sem voto.` : '✅ Pronto! Você votou em todos os confrontos do lote.'}\n` +
+            rodapeCedula(lote),
+          4000,
+        ),
       },
     ],
-    components: grupo.map((m, j) => {
-      const voto = meus.get(m.id);
-      const lado = (k) => {
-        const nome = nomes.get(k === 'a' ? m.a_entry : m.b_entry);
-        const escolhido = voto === k;
-        return botao(corta(escolhido ? `✅ ${nome}` : nome, 80), `tv:${m.id}:${m.attempt}:${k}`, escolhido ? 3 : voto ? 2 : 1);
-      };
-      return linha(botao(`${numero(j)}`, `tn:${m.id}`, 2, true), lado('a'), lado('b'));
-    }),
+    components: componentes,
   };
 }
 
-/** Reedita a mensagem pública de votação com quantas pessoas já votaram nos confrontos dela. */
-async function atualizarContador(env, t, lote, grupo, g, nGrupos, nomes, mensagemId) {
-  const votaram = await db.quantosVotaramEm(env.DB, grupo.map((m) => m.id));
-  await editarNoCanal(env.DISCORD_TOKEN, t.channel_id, mensagemId, {
-    embeds: mensagemVotacao(t, lote, grupo, g, nGrupos, nomes, votaram).embeds,
-  });
+/** Reedita as mensagens de votação do lote no canal com quantas pessoas já votaram. */
+async function atualizarContador(env, t, lote, nomes) {
+  const mensagens = JSON.parse(lote.messages ?? '[]');
+  if (!mensagens.length) return;
+  const [doLote, votaram] = await Promise.all([db.partidasDoLote(env.DB, lote.id), db.quantosVotaram(env.DB, lote.id)]);
+  for (const [g, msg] of mensagens.entries()) {
+    const grupo = msg.matches.map((id) => doLote.find((x) => x.id === id)).filter(Boolean);
+    const inicio = mensagens.slice(0, g).reduce((n, x) => n + x.matches.length, 0);
+    await editarNoCanal(env.DISCORD_TOKEN, t.channel_id, msg.id, {
+      embeds: mensagemVotacao(t, lote, grupo, g, mensagens.length, nomes, votaram, inicio).embeds,
+    });
+  }
 }
 
 async function decidirEmpate(i, env, ctx, id, acao) {
@@ -444,36 +518,31 @@ async function seguirEmFrente(env, t, { cabecalho, chamar = true, soComNovidade 
   return ok;
 }
 
-/** Mensagem pública de votação de um grupo de até 5 confrontos do lote. */
-function mensagemVotacao(t, lote, grupo, g, nGrupos, nomes, votaram = 0) {
+/** Mensagem do canal com os confrontos do lote (até 20 por mensagem) e o botão 🗳️ Votar. */
+function mensagemVotacao(t, lote, grupo, g, nGrupos, nomes, votaram = 0, inicio = g * POR_MENSAGEM) {
   const fecha = segundos(lote.closes_at);
-  const numero = (j) => g * POR_MENSAGEM + j + 1;
   const linhas = grupo.map(
-    (m, j) => `**${numero(j)}.** ${escapar(nomes.get(m.a_entry))} ⚔️ ${escapar(nomes.get(m.b_entry))}${m.attempt ? ' · 🔁 revotação' : ''}`,
+    (m, j) => `**${inicio + j + 1}.** ${escapar(nomes.get(m.a_entry))} ⚔️ ${escapar(nomes.get(m.b_entry))}${m.attempt ? ' · 🔁 revotação' : ''}`,
   );
   return {
     embeds: [
       {
         color: ROXO,
         title: corta(`⚔️ ${t.name} · ${nomeFase(t.size, lote.round)} · lote ${lote.number}${nGrupos > 1 ? ` (${g + 1}/${nGrupos})` : ''}`, 256),
-        description:
+        description: corta(
           linhas.join('\n') +
-          '\n\n🗳️ Clique em quem você quer que passe. 🔒 O voto é secreto e dá para trocar até fechar.' +
-          `\n⏰ Fecha <t:${fecha}:R> (<t:${fecha}:f>).` +
-          `\n👥 ${votaram ? `${plural(votaram, 'pessoa já votou', 'pessoas já votaram')} aqui.` : 'Ninguém votou ainda.'}`,
+            '\n\nClique em **🗳️ Votar**: abre uma cédula só sua, um confronto por vez. 🔒 O voto é secreto e dá para trocar até fechar.' +
+            `\n⏰ Fecha <t:${fecha}:R> (<t:${fecha}:f>).` +
+            `\n👥 ${votaram ? plural(votaram, 'pessoa já votou', 'pessoas já votaram') : 'Ninguém votou ainda'}.`,
+          4000,
+        ),
       },
     ],
-    components: grupo.map((m, j) =>
-      linha(
-        botao(`${numero(j)}`, `tn:${m.id}`, 2, true),
-        botao(corta(nomes.get(m.a_entry), 80), `tv:${m.id}:${m.attempt}:a`, 1),
-        botao(corta(nomes.get(m.b_entry), 80), `tv:${m.id}:${m.attempt}:b`, 1),
-      ),
-    ),
+    components: [linha(botao('🗳️ Votar', `tvotar:${lote.id}`, 1))],
   };
 }
 
-/** Posta as mensagens de votação de um lote (até 5 confrontos por mensagem) e guarda os IDs delas. */
+/** Posta as mensagens de votação de um lote e guarda os IDs delas (para o contador e para fechar). */
 async function postarVotacao(env, t, lote, partidas, chamar) {
   const nomes = await nomesDoTorneio(env.DB, t.id);
   const grupos = [];

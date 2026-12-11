@@ -49,6 +49,9 @@ export function campoDoModal(componentes, customId) {
 
 export const linha = (...componentes) => ({ type: 1, components: componentes });
 
+/** Menu de opções (string select). opcoes = [{ label, value, description? }], até 25. */
+export const menu = (customId, placeholder, opcoes) => ({ type: 3, custom_id: customId, placeholder: placeholder.slice(0, 150), options: opcoes });
+
 export function botao(rotulo, customId, estilo = 1, desativado = false) {
   return { type: 2, style: estilo, label: rotulo, custom_id: customId, disabled: desativado };
 }

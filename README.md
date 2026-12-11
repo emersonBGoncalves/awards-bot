@@ -74,7 +74,7 @@ Um torneio mata-mata com votação: dá para fazer de jogos, filmes, comidas, o 
 
 - **Sorteio:** a 1ª fase é sorteada no `iniciar`. Se a quantidade não for 4, 8, 16, 32..., alguns passam direto para a 2ª fase (também sorteados, espalhados pela chave).
 - **Lotes:** cada lote tem até `confrontos` confrontos, **só da fase atual**: na semifinal, o lote tem só as semis, mesmo que o número seja maior.
-- **Voto:** em cada confronto há um botão para cada lado. Ao clicar, abre um **painel só seu** com os confrontos daquela mensagem e o seu voto em verde (dá para trocar ali mesmo, até o lote fechar). A mensagem pública mostra só **quantas pessoas já votaram**; o voto é secreto (fica só o HMAC de quem votou) e o placar só sai quando o lote fecha.
+- **Voto:** como no `/awards`: a mensagem do canal lista os confrontos do lote e tem o botão **🗳️ Votar**, que abre uma **cédula só sua**, um confronto por vez (os dois lados como botões, o seu voto em verde, ◀ Anterior / Próximo ▶ e a 📋 Revisão com todos). Votar leva sozinho ao próximo sem voto; dá para trocar até o lote fechar. A mensagem do canal mostra só **quantas pessoas já votaram**; o voto é secreto (fica só o HMAC de quem votou) e o placar só sai quando o lote fecha.
 - **Fechamento:** o lote fecha sozinho no prazo (um cron da Cloudflare confere a cada minuto). As mensagens de votação perdem os botões e mostram o placar, sai um resumo do lote, a chave atualizada e o próximo lote (com @here).
 - **Empate:** o bot chama quem organiza, que escolhe nos botões: **🔁 Revotar** (o confronto volta no próximo lote) ou qual dos dois passa.
 - **Fim:** quando a final é decidida, o bot anuncia o campeão (@here) com a chave completa.

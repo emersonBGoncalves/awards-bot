@@ -43,8 +43,9 @@ beforeEach(() => {
       corpo = JSON.parse(init.body.get('payload_json'));
       arquivo = init.body.get('files[0]');
     } else corpo = init.body ? JSON.parse(init.body) : null;
-    discord.push({ url, metodo: init.method ?? 'GET', corpo, arquivo });
-    return new Response(JSON.stringify({ id: `msg${proximoId++}` }), { status: 200 });
+    const id = `msg${proximoId++}`;
+    discord.push({ url, metodo: init.method ?? 'GET', corpo, arquivo, id });
+    return new Response(JSON.stringify({ id }), { status: 200 });
   };
 });
 const esperar = async () => {
@@ -77,8 +78,21 @@ const adicionar = (texto) =>
 
 /** Mensagens postadas no canal (POST), com ou sem arquivo. */
 const postadas = () => discord.filter((d) => d.metodo === 'POST' && d.url.includes('/channels/canal/messages'));
-const votacoes = () => postadas().filter((d) => d.corpo.components?.some((l) => l.components.some((b) => b.custom_id?.startsWith('tv:'))));
-const botoesDeVoto = (msg) => msg.corpo.components.map((l) => l.components.filter((b) => b.custom_id.startsWith('tv:')));
+const votacoes = () => postadas().filter((d) => d.corpo.components?.some((l) => l.components.some((b) => b.custom_id?.startsWith('tvotar:'))));
+const loteDa = (msg) => Number(msg.corpo.components[0].components[0].custom_id.split(':')[1]);
+/**
+ * Os botões de voto que a cédula mostra para cada confronto da mensagem: [[lado a, lado b], ...],
+ * na ordem da mensagem (custom_id e nome iguais aos da cédula).
+ */
+const botoesDeVoto = (msg) => {
+  const lote = env.DB.banco.prepare('SELECT messages FROM tournament_batches WHERE id = ?').get(loteDa(msg));
+  const ids = JSON.parse(lote.messages).find((x) => x.id === msg.id).matches;
+  const nome = (id) => env.DB.banco.prepare('SELECT name FROM tournament_entries WHERE id = ?').get(id).name;
+  return ids.map((id, k) => {
+    const m = env.DB.banco.prepare('SELECT * FROM tournament_matches WHERE id = ?').get(id);
+    return ['a', 'b'].map((lado) => ({ custom_id: `tv:${id}:${m.attempt}:${lado}:${k}`, label: nome(lado === 'a' ? m.a_entry : m.b_entry) }));
+  });
+};
 const rodar = (sql, ...args) => env.DB.banco.prepare(sql).all(...args);
 
 async function torneioCom(nomes) {
@@ -179,25 +193,34 @@ test('torneio completo: lotes por fase, voto secreto, empate decidido por quem o
   assert.equal(botoesDeVoto(lote[0]).length, 1);
   assert.match(lote[0].corpo.embeds[0].title, /Quartas · lote 1/);
 
-  // Voto secreto: guarda o HMAC, nunca o ID; dá para trocar o voto.
+  // No canal: a lista de confrontos e um botão 🗳️ Votar (como no /awards).
   let [a, b] = botoesDeVoto(lote[0])[0];
+  assert.match(lote[0].corpo.embeds[0].description, new RegExp(`\\*\\*1\\.\\*\\* ${a.label} ⚔️ ${b.label}`));
   assert.match(lote[0].corpo.embeds[0].description, /👥 Ninguém votou ainda\./);
+  assert.deepEqual(lote[0].corpo.components[0].components.map((x) => x.label), ['🗳️ Votar']);
+
+  // A cédula é só de quem clicou: um confronto por vez, com os dois lados como botões.
   discord = [];
-  let r = await clique(a.custom_id, 'ana');
-  // Painel só de quem votou, com o voto em verde; a mensagem pública ganha o contador.
+  let r = await clique(lote[0].corpo.components[0].components[0].custom_id, 'ana');
   assert.equal(r.type, 4);
   assert.equal(r.data.flags, 64);
-  assert.match(r.data.embeds[0].description, new RegExp(`\\*\\*1\\.\\*\\* ✅ \\*\\*${a.label}\\*\\* x ${b.label}`));
-  assert.match(r.data.embeds[0].description, /Você votou em todos estes/);
-  let [pa, pb] = r.data.components[0].components.slice(1);
-  assert.deepEqual([pa.label, pa.style, pb.label, pb.style], [`✅ ${a.label}`, 3, b.label, 2]);
-  await esperar();
-  const contador = discord.find((d) => d.metodo === 'PATCH' && d.url.endsWith(`/messages/${JSON.parse(rodar('SELECT messages FROM tournament_batches')[0].messages)[0].id}`));
-  assert.match(contador.corpo.embeds[0].description, /👥 1 pessoa já votou aqui\./);
-  assert.equal(contador.corpo.components, undefined, 'a edição não mexe nos botões');
-  // Trocar o voto pelo próprio painel: ele se atualiza no lugar (sem abrir outro).
-  r = await tratar({ ...base('ana', '0'), type: 3, data: { custom_id: pb.custom_id }, message: { flags: 64 } }, env, ctx);
+  assert.match(r.data.embeds[0].description, new RegExp(`Confronto 1 de 1\\*\\*\\n\\n## ${a.label} ⚔️ ${b.label}`));
+  assert.deepEqual(r.data.components[0].components.map((x) => [x.label, x.style]), [[a.label, 1], [b.label, 1]]);
+  // Votar: o voto fica em verde (na revisão, já que era o único confronto) e o canal ganha o contador.
+  r = await clique(r.data.components[0].components[0].custom_id, 'ana');
   assert.equal(r.type, 7);
+  assert.match(r.data.embeds[0].title, /Seus votos/);
+  assert.match(r.data.embeds[0].description, new RegExp(`\\*\\*1\\.\\*\\* ✅ \\*\\*${a.label}\\*\\* x ${b.label}`));
+  assert.match(r.data.embeds[0].description, /Pronto! Você votou em todos/);
+  await esperar();
+  const contador = discord.find((d) => d.metodo === 'PATCH' && d.url.endsWith(`/messages/${lote[0].id}`));
+  assert.match(contador.corpo.embeds[0].description, /👥 1 pessoa já votou\./);
+  assert.equal(contador.corpo.components, undefined, 'a edição não mexe no botão');
+  // Voltar ao confronto: o voto aparece em verde e dá para trocar.
+  r = await clique(`tvn:${loteDa(lote[0])}:0`, 'ana');
+  assert.deepEqual(r.data.components[0].components.map((x) => [x.label, x.style]), [[`✅ ${a.label}`, 3], [b.label, 2]]);
+  assert.match(r.data.embeds[0].description, new RegExp(`✅ Seu voto: \\*\\*${a.label}\\*\\*`));
+  r = await clique(r.data.components[0].components[1].custom_id, 'ana');
   assert.match(r.data.embeds[0].description, new RegExp(`${a.label} x \\*\\*${b.label}\\*\\* ✅`));
   await esperar();
   await clique(b.custom_id, 'bia');
@@ -254,7 +277,7 @@ test('torneio completo: lotes por fase, voto secreto, empate decidido por quem o
   const revoto = botoesDeVoto(lote[0]);
   assert.equal(revoto.length, 1);
   assert.match(lote[0].corpo.embeds[0].description, /🔁 revotação/);
-  assert.match(revoto[0][0].custom_id, /:1:a$/, 'nova tentativa, votos separados');
+  assert.match(revoto[0][0].custom_id, /:1:a:0$/, 'nova tentativa, votos separados');
 
   // Revotação empata de novo; agora quem organiza escolhe quem passa: a final abre.
   discord = [];
@@ -296,6 +319,25 @@ test('lote fechado na mão, revotação de quem passou e chave em texto quando a
   const texto = postadas().find((d) => /```ansi/.test(d.corpo.content ?? ''));
   assert.match(texto.corpo.content, /^🗺️ A chave sorteada do \*\*Multiplayer\*\*:\n\*\*Multiplayer\*\*\n```ansi\n/);
   assert.equal(botoesDeVoto(votacoes()[0]).length, 2, 'lote de 5, mas a 1ª fase só tem 2 confrontos');
+
+  // Cédula com 2 confrontos: votar no 1º leva sozinho ao 2º; votar no último leva à revisão.
+  const loteId = loteDa(votacoes()[0]);
+  let tela = await clique(`tvotar:${loteId}`, 'bia');
+  assert.match(tela.data.embeds[0].description, /Confronto 1 de 2/);
+  assert.equal(tela.data.components[1].components[0].disabled, true, 'não tem anterior no 1º');
+  tela = await clique(tela.data.components[0].components[1].custom_id, 'bia');
+  assert.match(tela.data.embeds[0].description, /Confronto 2 de 2[\s\S]*Falta 1 confronto sem voto/);
+  tela = await clique(`tvr:${loteId}`, 'bia');
+  assert.match(tela.data.embeds[0].description, /\*\*2\.\*\* .* · \*sem voto\*/);
+  assert.equal(tela.data.components[0].components[0].type, 3, 'menu para ir a um confronto');
+  assert.match(tela.data.components[0].components[0].options[0].description, /^Seu voto: /);
+  tela = await tratar({ ...base('bia', '0'), type: 3, data: { custom_id: `tvi:${loteId}`, values: ['1'] } }, env, ctx);
+  assert.match(tela.data.embeds[0].description, /Confronto 2 de 2/);
+  tela = await clique(tela.data.components[0].components[0].custom_id, 'bia');
+  assert.match(tela.data.embeds[0].title, /Seus votos/);
+  assert.match(tela.data.embeds[0].description, /Pronto! Você votou em todos/);
+  await esperar();
+  rodar('DELETE FROM tournament_votes'); // daqui para baixo, só os votos da ana
 
   for (const [x] of botoesDeVoto(votacoes()[0])) await clique(x.custom_id, 'ana');
   discord = [];
