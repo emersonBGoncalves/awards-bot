@@ -150,7 +150,7 @@ export const abrirDesempate = (DB, id, rodada, itens) =>
 
 export const apagar = (DB, id) =>
   DB.batch([
-    ...['votes', 'ballots', 'participants', 'categories', 'nominees', 'runoffs', 'people'].map((t) =>
+    ...['votes', 'ballots', 'participants', 'categories', 'nominees', 'runoffs', 'people', 'past_results'].map((t) =>
       DB.prepare(`DELETE FROM ${t} WHERE award_id = ?`).bind(id),
     ),
     DB.prepare('DELETE FROM awards WHERE id = ?').bind(id),
